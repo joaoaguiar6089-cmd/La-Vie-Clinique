@@ -298,16 +298,17 @@ const CONTADORES: Record<ColecaoContada, { contador: keyof UsoDaClinica; ultimo:
 
 const codigoDoErro = (erro: unknown): string => String((erro as { code?: string })?.code || '');
 
-/**
- * O cadastro já existe? Primeiro no cache (o painel assina a coleção inteira, então quase sempre
- * está lá), depois no servidor. `null`: não deu para saber (sem rede e fora do cache).
- */
-async function cadastroJaExiste(ref: DocumentReference): Promise<boolean | null> {
+/** O cadastro está no cache deste aparelho? O painel assina a coleção inteira, então quase sempre. */
+async function estaNoCache(ref: DocumentReference): Promise<boolean> {
   try {
-    if ((await getDocFromCache(ref)).exists()) return true;
+    return (await getDocFromCache(ref)).exists();
   } catch {
-    // fora do cache
+    return false; // fora do cache
   }
+}
+
+/** O cadastro existe no servidor? `null`: não deu para saber (sem rede). */
+async function existeNoServidor(ref: DocumentReference): Promise<boolean | null> {
   try {
     return (await getDocFromServer(ref)).exists();
   } catch {
@@ -315,8 +316,18 @@ async function cadastroJaExiste(ref: DocumentReference): Promise<boolean | null>
   }
 }
 
+/**
+ * O cadastro já existe? Primeiro no cache, depois no servidor. `null`: não deu para saber (sem
+ * rede e fora do cache).
+ */
+async function cadastroJaExiste(ref: DocumentReference): Promise<boolean | null> {
+  return (await estaNoCache(ref)) || existeNoServidor(ref);
+}
+
+type SituacaoDaClinica = { plano: unknown; uso: UsoDaClinica } | null;
+
 /** O plano e o uso da clínica, ou `null` sem documento da clínica (legado) ou sem como ler. */
-async function planoEUsoDaClinica(): Promise<{ plano: unknown; uso: UsoDaClinica } | null> {
+async function planoEUsoDaClinica(): Promise<SituacaoDaClinica> {
   const ref = documentoDaPlataforma();
   if (!ref) return null;
   try {
@@ -337,18 +348,21 @@ function mudancaDoContador(colecao: ColecaoContada, id: string, delta: 1 | -1): 
  * Põe no lote a criação de um cadastro contado (paciente ou procedimento) e o contador da
  * clínica. Antes, confere o limite do plano: lança `ErroDeLimiteDoPlano` se não couber.
  * Devolve `false` quando a clínica não conta (modo legado), e aí o lote leva só o cadastro.
+ *
+ * `situacaoJaLida`: o plano e o uso, se quem chamou já os leu — para não ler duas vezes.
  */
 async function criarContado(
   lote: WriteBatch,
   colecao: ColecaoContada,
   id: string,
-  dados: Record<string, unknown>
+  dados: Record<string, unknown>,
+  situacaoJaLida?: SituacaoDaClinica
 ): Promise<boolean> {
   const ref = documentoDaClinica(colecao, id);
   const clinica = documentoDaPlataforma();
   lote.set(ref, dados, { merge: true });
   if (!clinica) return false;
-  const situacao = await planoEUsoDaClinica();
+  const situacao = situacaoJaLida !== undefined ? situacaoJaLida : await planoEUsoDaClinica();
   if (situacao && !cabeMaisUm(situacao.plano, CONTADORES[colecao].contador, situacao.uso)) {
     throw new ErroDeLimiteDoPlano(CONTADORES[colecao].contador);
   }
@@ -363,23 +377,38 @@ async function criarContado(
  * No plano completo o contador não é exigido: se algo nele for recusado, o cadastro é gravado
  * sozinho, para nunca travar quem paga (o uso é recontado quando o plano muda). Sem saber se o
  * cadastro existe (sem rede e fora do cache), o completo grava sem contador.
+ *
+ * Cada leitura aqui é uma ida ao servidor antes de gravar, e na internet ruim da recepção cada uma
+ * pesa. Por isso: fora do cache, a pergunta "já existe?" e o plano são lidos juntos, e não um
+ * depois do outro; e com `novo` (o id acabou de nascer nesta tela) nem se pergunta.
  */
 async function gravarCadastroContado(
   colecao: ColecaoContada,
   id: string,
   dados: Record<string, unknown>,
-  confirmar: <T>(gravacao: Promise<T>) => Promise<T> = (g) => g
+  {
+    confirmar = (g) => g,
+    novo = false,
+  }: {
+    confirmar?: <T>(gravacao: Promise<T>) => Promise<T>;
+    /** Quem chamou acabou de criar o id: o cadastro não pode existir no servidor. */
+    novo?: boolean;
+  } = {}
 ): Promise<void> {
   const ref = documentoDaClinica(colecao, id);
   const gravarSo = () => confirmar(setDoc(ref, dados, { merge: true }));
   if (!documentoDaPlataforma()) return gravarSo();
-  const existe = await cadastroJaExiste(ref);
+  // Uma tentativa anterior que não chegou ao servidor deixa o cadastro no cache: aí é edição.
+  if (await estaNoCache(ref)) return gravarSo();
+  const [existe, situacao] = await Promise.all([
+    novo ? false : existeNoServidor(ref),
+    planoEUsoDaClinica(),
+  ]);
   if (existe) return gravarSo();
-  const situacao = await planoEUsoDaClinica();
   const completo = situacao?.plano === 'completo';
   if (existe === null && completo) return gravarSo();
   const lote = writeBatch(db);
-  await criarContado(lote, colecao, id, dados);
+  await criarContado(lote, colecao, id, dados, situacao);
   try {
     await confirmar(lote.commit());
   } catch (erro) {
@@ -440,9 +469,14 @@ async function comConfirmacaoDoServidor<T>(gravacao: Promise<T>, oQue: string): 
           new Error(
             `O servidor não confirmou o salvamento ${oQue} em ${SERVER_ACK_TIMEOUT_MS / 1000} ` +
               `segundos, então a alteração pode não ter sido gravada — recarregue a página para ` +
-              `conferir. Verifique a conexão; se a internet estiver boa, é quase certo que a cota ` +
-              `diária gratuita do banco de dados (Firebase) se esgotou, e ela se renova sozinha no ` +
-              `começo do dia.`
+              `conferir. ` +
+              // A cota gratuita com teto é a do banco antigo da La Vie. O da plataforma é pago
+              // por uso e não tem teto: lá, a causa é a conexão.
+              (ehZulia
+                ? `Verifique a conexão com a internet e tente de novo.`
+                : `Verifique a conexão; se a internet estiver boa, é quase certo que a cota ` +
+                  `diária gratuita do banco de dados (Firebase) se esgotou, e ela se renova ` +
+                  `sozinha no começo do dia.`)
           )
         ),
       SERVER_ACK_TIMEOUT_MS
@@ -983,9 +1017,9 @@ export async function saveProcedureToDb(procedureRecebido: Procedure): Promise<P
     return procedureAtualizado;
   }
 
-  await gravarCadastroContado('procedures', procedureAtualizado.id, dataToSave, (g) =>
-    comConfirmacaoDoServidor(g, 'do procedimento')
-  );
+  await gravarCadastroContado('procedures', procedureAtualizado.id, dataToSave, {
+    confirmar: (g) => comConfirmacaoDoServidor(g, 'do procedimento'),
+  });
 
   return procedureAtualizado;
 }
@@ -1892,17 +1926,34 @@ export function subscribeToPatients(
   return subscribeShared<Patient[]>('patients', subscribeToPatientsDireto, onUpdate, onError);
 }
 
+export interface OpcoesDoCadastro {
+  /**
+   * O id acabou de ser criado por quem chama (`pat-<agora>`), então o cadastro não existe no
+   * servidor e não é preciso perguntar — uma ida a menos antes de gravar.
+   */
+  novo?: boolean;
+}
+
 /**
- * Save or update a Patient record
+ * Grava (cria ou atualiza) o cadastro de uma paciente.
+ *
+ * Com prazo: sem ele, uma internet que cai no meio deixava "Cadastrando…" girando para sempre, com
+ * o painel travado, e só recarregar a página tirava a recepção dali. O prazo vale para a operação
+ * inteira — as leituras de antes também esperam o servidor. Se ele vencer, a gravação continua na
+ * fila do aparelho e sobe sozinha quando a conexão voltar; quem chama deve repetir com o mesmo id,
+ * para a nova tentativa cair no mesmo cadastro em vez de criar outro.
  */
-export async function savePatient(patient: Patient): Promise<void> {
+export async function savePatient(patient: Patient, { novo = false }: OpcoesDoCadastro = {}): Promise<void> {
   const dataToSave = cleanForFirestore({
     ...patient,
     updatedAt: new Date().toISOString(),
   });
   // Cadastro novo sobe o contador de clientes da clínica (limite do plano gratuito): ver
   // `gravarCadastroContado`. Lança `ErroDeLimiteDoPlano` quando não cabe.
-  await gravarCadastroContado('patients', patient.id, dataToSave);
+  await comConfirmacaoDoServidor(
+    gravarCadastroContado('patients', patient.id, dataToSave, { novo }),
+    'do cadastro'
+  );
 }
 
 /**

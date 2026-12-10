@@ -87,6 +87,17 @@ export interface LinhaDePaciente {
  * Normaliza para comparar nomes digitados à mão com nomes do cadastro (acento, caixa e espaço
  * repetido não contam).
  */
+const ORDEM_DOS_NOMES = new Intl.Collator('pt-BR', { sensitivity: 'base' });
+
+/**
+ * A ordem alfabética das listas de paciente: acento e caixa não contam.
+ *
+ * É o mesmo que `a.localeCompare(b, 'pt-BR', { sensitivity: 'base' })`, mas com um comparador só,
+ * criado uma vez. Com as opções, o `localeCompare` monta um comparador novo a cada chamada — cerca
+ * de cem vezes mais lento —, e a lista é reordenada a cada tecla da busca e a cada mudança no banco.
+ */
+export const compararNomes = (a: string, b: string): number => ORDEM_DOS_NOMES.compare(a, b);
+
 export const chaveDoNome = (nome: string): string =>
   (nome || '')
     .trim()
@@ -364,8 +375,7 @@ export const ordenarLinhas = (
   linhas: LinhaDePaciente[],
   ordem: OrdemDaLista
 ): LinhaDePaciente[] => {
-  const porNome = (a: LinhaDePaciente, b: LinhaDePaciente) =>
-    a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' });
+  const porNome = (a: LinhaDePaciente, b: LinhaDePaciente) => compararNomes(a.nome, b.nome);
 
   if (ordem === 'alfabetica') return [...linhas].sort(porNome);
 
@@ -398,10 +408,7 @@ export const ordenarPorAgendamento = (linhas: LinhaDePaciente[]): LinhaDePacient
     const t = new Date(`${v.data}T${v.hora || '12:00'}:00`).getTime();
     return isNaN(t) ? Number.MAX_SAFE_INTEGER : t;
   };
-  return [...linhas].sort(
-    (a, b) =>
-      instante(a) - instante(b) || a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' })
-  );
+  return [...linhas].sort((a, b) => instante(a) - instante(b) || compararNomes(a.nome, b.nome));
 };
 
 const DIAS_DA_SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];

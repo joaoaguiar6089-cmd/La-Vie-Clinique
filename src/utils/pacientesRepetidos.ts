@@ -1,5 +1,5 @@
 import { Patient } from '../types';
-import { chaveDoNome, LinhaDePaciente } from './patientsPanel';
+import { chaveDoNome, compararNomes, LinhaDePaciente } from './patientsPanel';
 
 /**
  * Cadastros repetidos — a mesma pessoa com dois cadastros, como as duas Heloíses.
@@ -36,8 +36,8 @@ export interface Identidade {
 /** Palavras que não distinguem ninguém: "Maria **da** Silva" e "Maria Silva" são o mesmo nome. */
 const PARTICULAS = new Set(['de', 'da', 'do', 'dos', 'das', 'e']);
 
-const palavrasDoNome = (nome: string): string[] =>
-  chaveDoNome(nome)
+const palavrasDaChave = (chave: string): string[] =>
+  chave
     .replace(/[^a-z0-9 ]/g, ' ')
     .split(' ')
     .filter((p) => p && !PARTICULAS.has(p));
@@ -111,26 +111,71 @@ const mesmaPalavra = (a: string, b: string): boolean =>
  * "Heloíse" e "Heloíse Martins", "Larisa" e "Larissa Souza": o primeiro nome é o mesmo e o nome
  * menor cabe inteiro no maior. "Larissa Souza" e "Larissa Lima" não — são duas pessoas.
  */
-const nomesParecidos = (a: string, b: string): boolean => {
-  const pa = palavrasDoNome(a);
-  const pb = palavrasDoNome(b);
+const nomesParecidos = (pa: string[], pb: string[]): boolean => {
   if (pa.length === 0 || pb.length === 0) return false;
   const [menor, maior] = pa.length <= pb.length ? [pa, pb] : [pb, pa];
   if (!mesmaPalavra(menor[0], maior[0])) return false;
   return menor.every((p) => maior.some((q) => mesmaPalavra(p, q)));
 };
 
-/** O motivo mais forte para achar que os dois são a mesma pessoa, ou `null` quando nada indica. */
-export const motivoDeRepeticao = (a: Identidade, b: Identidade): MotivoDeRepeticao | null => {
-  const cpfA = cpfDe(a.cpf);
-  if (cpfA && cpfA === cpfDe(b.cpf)) return 'cpf';
-  const telA = finalDoTelefone(a.contato);
-  if (telA && telA === finalDoTelefone(b.contato)) return 'telefone';
-  const chaveA = chaveDoNome(a.nome);
-  if (!chaveA) return null;
-  if (chaveA === chaveDoNome(b.nome)) return 'nome';
-  return nomesParecidos(a.nome, b.nome) ? 'nome_parecido' : null;
+/**
+ * Uma identidade já pronta para comparar: CPF, final do telefone e nome normalizados.
+ *
+ * Normalizar (tirar acento, caixa, partículas) é o que custa numa comparação, e antes era refeito
+ * em toda comparação — as duas pontas, todas as vezes. Uma pessoa entra em muitas comparações: a
+ * cada tecla do cadastro, o rascunho contra a clínica inteira; no quadro de repetidos, cada linha
+ * contra o seu grupo. Agora cada uma é normalizada uma vez só.
+ */
+interface Comparavel {
+  cpf: string | null;
+  telefone: string | null;
+  chave: string;
+  palavras: string[];
+}
+
+const comparavel = (i: Identidade): Comparavel => {
+  const chave = chaveDoNome(i.nome);
+  return {
+    cpf: cpfDe(i.cpf),
+    telefone: finalDoTelefone(i.contato),
+    chave,
+    palavras: palavrasDaChave(chave),
+  };
 };
+
+/**
+ * A identidade pronta de um cadastro, guardada enquanto o objeto viver. A lista de pacientes é a
+ * mesma de uma tecla para outra, então só o rascunho é normalizado a cada tecla. Os campos são
+ * conferidos: se o objeto mudar por dentro, a identidade é refeita.
+ */
+const prontas = new WeakMap<object, { de: Identidade; pronta: Comparavel }>();
+
+const comparavelDe = (dono: object, i: Identidade): Comparavel => {
+  const guardada = prontas.get(dono);
+  if (
+    guardada &&
+    guardada.de.nome === i.nome &&
+    guardada.de.contato === i.contato &&
+    guardada.de.cpf === i.cpf
+  ) {
+    return guardada.pronta;
+  }
+  const pronta = comparavel(i);
+  prontas.set(dono, { de: { nome: i.nome, contato: i.contato, cpf: i.cpf }, pronta });
+  return pronta;
+};
+
+const motivoEntre = (a: Comparavel, b: Comparavel): MotivoDeRepeticao | null => {
+  if (a.cpf && a.cpf === b.cpf) return 'cpf';
+  if (a.telefone && a.telefone === b.telefone) return 'telefone';
+  if (!a.chave) return null;
+  if (a.chave === b.chave) return 'nome';
+  return nomesParecidos(a.palavras, b.palavras) ? 'nome_parecido' : null;
+};
+
+/** O motivo mais forte para achar que os dois são a mesma pessoa, ou `null` quando nada indica. */
+export const motivoDeRepeticao = (a: Identidade, b: Identidade): MotivoDeRepeticao | null =>
+  motivoEntre(comparavel(a), comparavel(b));
 
 /** A chave de um par, a mesma nos dois sentidos: os ids em ordem, separados por "|". */
 export const chavePar = (idA: string, idB: string): string =>
@@ -165,12 +210,13 @@ export const paresRepetidos = (
   descartados: ReadonlySet<string> = new Set()
 ): ParRepetido[] => {
   const pares = new Map<string, ParRepetido>();
+  const de = (l: LinhaDePaciente) => comparavelDe(l, identidadeDaLinha(l));
 
   const considerar = (a: LinhaDePaciente, b: LinhaDePaciente) => {
     if (a.id === b.id) return;
     const chave = chavePar(a.id, b.id);
     if (pares.has(chave) || descartados.has(chave)) return;
-    const motivo = motivoDeRepeticao(identidadeDaLinha(a), identidadeDaLinha(b));
+    const motivo = motivoEntre(de(a), de(b));
     if (!motivo) return;
     // Sempre na mesma ordem, para a lista não trocar os lados de um render para outro.
     const [x, y] = a.id === chave.split('|')[0] ? [a, b] : [b, a];
@@ -190,19 +236,21 @@ export const paresRepetidos = (
     linhas.forEach((l) => {
       const chave = chaveDe(l);
       if (!chave) return;
-      grupos.set(chave, [...(grupos.get(chave) || []), l]);
+      const grupo = grupos.get(chave);
+      if (grupo) grupo.push(l);
+      else grupos.set(chave, [l]);
     });
     return grupos;
   };
 
-  compararDentroDe(agrupar((l) => cpfDe(l.patient?.cpf)));
-  compararDentroDe(agrupar((l) => finalDoTelefone(l.contato)));
-  compararDentroDe(agrupar((l) => palavrasDoNome(l.nome)[0]?.slice(0, 3) || null));
+  compararDentroDe(agrupar((l) => de(l).cpf));
+  compararDentroDe(agrupar((l) => de(l).telefone));
+  compararDentroDe(agrupar((l) => de(l).palavras[0]?.slice(0, 3) || null));
 
   return Array.from(pares.values()).sort(
     (p, q) =>
       FORCA[p.motivo] - FORCA[q.motivo] ||
-      p.a.nome.localeCompare(q.a.nome, 'pt-BR', { sensitivity: 'base' })
+      compararNomes(p.a.nome, q.a.nome)
   );
 };
 
@@ -220,13 +268,12 @@ export const cadastrosParecidos = (
   patients: Patient[],
   excetoId?: string
 ): CadastroParecido[] => {
-  if (!chaveDoNome(rascunho.nome) && !finalDoTelefone(rascunho.contato) && !cpfDe(rascunho.cpf)) {
-    return [];
-  }
+  const doRascunho = comparavel(rascunho);
+  if (!doRascunho.chave && !doRascunho.telefone && !doRascunho.cpf) return [];
   const achados: CadastroParecido[] = [];
   patients.forEach((p) => {
     if (p.id === excetoId) return;
-    const motivo = motivoDeRepeticao(rascunho, p);
+    const motivo = motivoEntre(doRascunho, comparavelDe(p, p));
     if (motivo) achados.push({ patient: p, motivo });
   });
   return achados.sort((x, y) => FORCA[x.motivo] - FORCA[y.motivo]).slice(0, 3);
