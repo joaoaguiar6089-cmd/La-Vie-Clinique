@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Loader2 } from 'lucide-react';
 import { Patient } from '../../types';
+import type { OpcoesDoCadastro } from '../../services/databaseService';
 import { cadastrosParecidos } from '../../utils/pacientesRepetidos';
 import { PatientFields, PatientFormValues, VALORES_VAZIOS, formToPatient } from './PatientFields';
 import { AvisoDeCadastroParecido } from './AvisoDeCadastroParecido';
@@ -18,7 +19,8 @@ interface NewPatientModalProps {
   rotuloDoExistente?: string;
   /** Nome já digitado em outro lugar (a busca da lista, por exemplo) — entra preenchido. */
   nomeInicial?: string;
-  onSalvar: (patient: Patient) => Promise<void>;
+  /** `savePatient`: recebe `{ novo: true }`, porque o id nasce aqui. */
+  onSalvar: (patient: Patient, opcoes?: OpcoesDoCadastro) => Promise<void>;
   /** Chamado com o paciente gravado, para quem abriu decidir o que fazer em seguida. */
   onSalvo?: (patient: Patient) => void;
 }
@@ -46,11 +48,18 @@ export const NewPatientModal: React.FC<NewPatientModalProps> = ({
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [erroNome, setErroNome] = useState<string | undefined>(undefined);
+  /**
+   * O id do cadastro, um só por abertura. Antes nascia a cada clique em "Cadastrar": quando a
+   * internet travava e a recepção tentava de novo, a primeira tentativa (que segue na fila do
+   * aparelho) e a segunda viravam duas pacientes. Com o mesmo id, a segunda cai no mesmo cadastro.
+   */
+  const idDoCadastro = useRef('');
 
   // Cada abertura começa em branco — reaproveitar o que sobrou da última seria cadastrar
   // um paciente com os dados de outro.
   useEffect(() => {
     if (!isOpen) return;
+    idDoCadastro.current = `pat-${Date.now()}`;
     setForm({ ...VALORES_VAZIOS, nome: nomeInicial || '' });
     setErro(null);
     setErroNome(undefined);
@@ -77,8 +86,8 @@ export const NewPatientModal: React.FC<NewPatientModalProps> = ({
     setSalvando(true);
     setErro(null);
     try {
-      const novo = formToPatient(form);
-      await onSalvar(novo);
+      const novo = { ...formToPatient(form), id: idDoCadastro.current };
+      await onSalvar(novo, { novo: true });
       onSalvo?.(novo);
       onClose();
     } catch (e) {

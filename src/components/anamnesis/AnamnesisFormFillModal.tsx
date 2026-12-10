@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { ErroDeLimiteDoPlano } from '../../utils/planos';
+import type { OpcoesDoCadastro } from '../../services/databaseService';
 import {
   Patient,
   PatientGender,
@@ -123,7 +124,8 @@ interface AnamnesisFormFillModalProps {
    * perderia no caminho.
    */
   initialAreaLaserId?: string;
-  onSavePatient: (patient: Patient) => Promise<void>;
+  /** `savePatient`: o "+ Novo paciente" passa `{ novo: true }`, porque o id nasce aqui. */
+  onSavePatient: (patient: Patient, opcoes?: OpcoesDoCadastro) => Promise<void>;
   onSaveRecord: (record: AnamnesisRecord) => Promise<void>;
   onOpenRecordDetail?: (record: AnamnesisRecord) => void;
 }
@@ -155,6 +157,15 @@ export const AnamnesisFormFillModal: React.FC<AnamnesisFormFillModalProps> = ({
   const [newPatientEmail, setNewPatientEmail] = useState('');
   const [tipoMusica, setTipoMusica] = useState('');
   const [selectedPatientGender, setSelectedPatientGender] = useState<PatientGender | ''>('');
+  /**
+   * O id do "+ Novo paciente", um só por abertura. Antes nascia a cada clique em Salvar: se o
+   * cadastro gravava e a ficha falhava (ou a internet travava), a nova tentativa criava uma
+   * segunda paciente. Com o mesmo id, ela cai no mesmo cadastro.
+   */
+  const idDoNovoPaciente = useRef('');
+  useEffect(() => {
+    if (isOpen) idDoNovoPaciente.current = `pat-${Date.now()}`;
+  }, [isOpen]);
 
   const extraGeneralQuestions = generalQuestions.filter((q) => !isDuplicateIdentQuestion(q));
 
@@ -370,7 +381,7 @@ export const AnamnesisFormFillModal: React.FC<AnamnesisFormFillModalProps> = ({
 
       if (patientMode === 'new') {
         const newPat: Patient = {
-          id: `pat-${Date.now()}`,
+          id: idDoNovoPaciente.current || `pat-${Date.now()}`,
           nome: newPatientName.trim(),
           contato: newPatientPhone.trim() || undefined,
           dataNascimento: newPatientBirth || undefined,
@@ -379,7 +390,7 @@ export const AnamnesisFormFillModal: React.FC<AnamnesisFormFillModalProps> = ({
           email: newPatientEmail.trim() || undefined,
           createdAt: new Date().toISOString(),
         };
-        await onSavePatient(newPat);
+        await onSavePatient(newPat, { novo: true });
         patientIdToUse = newPat.id;
         patientNameToUse = newPat.nome;
         patientPhoneToUse = newPat.contato || '';

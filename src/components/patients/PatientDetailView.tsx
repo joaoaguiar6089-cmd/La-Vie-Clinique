@@ -54,7 +54,7 @@ import { QuoteDesfecho } from '../quotes/QuoteDesfecho';
 import { PatientPersonalDataCard } from './PatientPersonalDataCard';
 import { AttendancesTab, contarAtendimentosRealizados } from './AttendancesTab';
 import { anamneseFechada } from '../../utils/evaluations';
-import { encerrarAnamnese, reabrirAnamnese } from '../../services/databaseService';
+import { encerrarAnamnese, reabrirAnamnese, type OpcoesDoCadastro } from '../../services/databaseService';
 import {
   fotosDaPaciente,
   legendaDaFoto,
@@ -94,7 +94,8 @@ interface PatientDetailViewProps {
   /** Profissional logada — já vem escolhida ao agendar uma avaliação. */
   currentProfessionalId?: string;
   onVoltar: () => void;
-  onSalvarPaciente: (patient: Patient) => Promise<void>;
+  /** `savePatient` — a ficha nova passa adiante `{ novo: true }` quando cria o cadastro. */
+  onSalvarPaciente: (patient: Patient, opcoes?: OpcoesDoCadastro) => Promise<void>;
   /** "Juntar com outro cadastro", no quadro de dados pessoais. */
   onJuntarComOutro?: () => void;
   onSalvarFicha: (record: AnamnesisRecord) => Promise<void>;
