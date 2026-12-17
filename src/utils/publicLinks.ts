@@ -23,14 +23,17 @@ import { clinicaAtual } from '../lib/estadoDaClinica';
 /**
  * O endereço publicado do site — o que o Google AI Studio mostra ao publicar. Se o site mudar de
  * endereço, troque aqui e ponha o anterior em `ENDERECOS_ANTIGOS`.
+ *
+ * Desde 17/12/2026 é `venusjk.ai.studio`, com o nome da plataforma (antes, `drakaroline-lavie`).
  */
-export const ENDERECO_DO_SITE = 'https://drakaroline-lavie.ai.studio';
+export const ENDERECO_DO_SITE = 'https://venusjk.ai.studio';
 
 /**
  * Endereços que o site já teve. Ficam aqui para que um perfil que ainda guarde um deles não
  * continue mandando o endereço velho para a paciente.
  */
 const ENDERECOS_ANTIGOS = new Set([
+  'drakaroline-lavie.ai.studio',
   'la-vie-clinique-cat-logo.ai.studio',
   'la-vie-clinique-cat-logo-125950720102.us-west1.run.app',
 ]);

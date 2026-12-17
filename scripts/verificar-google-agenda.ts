@@ -273,7 +273,7 @@ console.log('\nRotas do servidor');
     ok('sugere a conta da profissional', destino.searchParams.get('login_hint') === 'enfesteta.karoline@gmail.com');
     ok(
       'volta para o site publicado',
-      destino.searchParams.get('redirect_uri') === 'https://drakaroline-lavie.ai.studio/api/google-agenda/retorno'
+      destino.searchParams.get('redirect_uri') === 'https://venusjk.ai.studio/api/google-agenda/retorno'
     );
 
     const estadoRuim = await fetch(`${base}/conectar?estado=<script>`, { redirect: 'manual' });

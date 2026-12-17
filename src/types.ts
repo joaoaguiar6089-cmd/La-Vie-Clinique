@@ -1294,7 +1294,7 @@ export interface Attendance extends MarcaDeArquivo {
 export interface ContaGoogleAgenda {
   /** A conta Google que autorizou. */
   email: string;
-  /** O calendário "La Vie Clinique" que o sistema criou na conta dela. */
+  /** O calendário do sistema ("Venus JK"; os de antes de 17/12/2026, "La Vie Clinique") que ele criou na conta dela. */
   calendarioId: string;
   /**
    * A autorização permanente do Google, cifrada pelo servidor do site. Só o servidor consegue

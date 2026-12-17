@@ -1427,7 +1427,7 @@ export const ProcedureTemplatesManager: React.FC<ProcedureTemplatesManagerProps>
               professionalName: PROFISSIONAL_PADRAO,
               phone: '(11) 98765-4321',
               cityState: 'São Paulo - SP',
-              instagram: '@lavieclinique',
+              instagram: '',
               address: 'Av. Paulista, 1000 - Jardins',
               primaryColor: '#A67C52',
             }

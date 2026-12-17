@@ -93,8 +93,8 @@ continua nos nomes internos, que trocar só traria risco: o projeto `zulia-plata
   permanente). O login da Dra. Karoline (`enfesteta.karoline@gmail.com`) é a **admin dessa
   clínica**, não dona da plataforma. O dono continua sendo o login do João.
 - **Mesmo endereço:** o app atual do AI Studio vira a Zulia na migração. Todas as clínicas usam
-  `drakaroline-lavie.ai.studio` até existir domínio próprio. Os links antigos, sem `c=`, abrem na
-  clínica da La Vie.
+  `venusjk.ai.studio` até existir domínio próprio (até 17/12/2026, era
+  `drakaroline-lavie.ai.studio`). Os links antigos, sem `c=`, abrem na clínica da La Vie.
 - **Id da clínica:** código aleatório (ex.: `c=k3P9xq`), que nunca muda — nem quando a clínica
   muda de nome.
 - **Clínica nova começa com** as fichas padrão (perguntas gerais e fichas de anamnese, avaliação e
@@ -122,7 +122,7 @@ continua apontando para o `database-dra-karoline` até a migração).
 | APIs | Firestore, Identity Toolkit, Firebase Storage, Firebase Rules, Cloud Billing e IAM ativas |
 | Firestore `(default)`, `southamerica-east1` | Criado (nativo, Standard), com proteção contra exclusão. Regras de `zulia/firestore.rules` publicadas e conferidas em 9/11/2026 |
 | Storage `zulia-plataforma.firebasestorage.app`, `southamerica-east1` | Criado e vinculado ao Firebase. Regras de `zulia/storage.rules` publicadas em 9/11/2026; CORS do `cors.json` aplicado |
-| Login por e-mail e senha | Ligado, com o Auth já no Identity Platform. Duas etapas (MFA) ainda desligada. `drakaroline-lavie.ai.studio` autorizado em 9/11/2026 |
+| Login por e-mail e senha | Ligado, com o Auth já no Identity Platform. Duas etapas (MFA) ainda desligada. `drakaroline-lavie.ai.studio` autorizado em 9/11/2026; `venusjk.ai.studio` a autorizar (troca de endereço de 17/12/2026) |
 | App web "Zulia Web" | Registrado: `1:1031812147083:web:b164181d211d1d68a4718e` |
 
 - **As regras da Zulia moram em `zulia/`** (`zulia/firestore.rules` e `zulia/storage.rules`) e
@@ -139,8 +139,10 @@ continua apontando para o `database-dra-karoline` até a migração).
   a verificação em duas etapas exigida para o login do dono e as *blocking functions*. Para
   logins com e-mail e senha, é gratuito até 50 mil usuários ativos por mês.
 - **Domínios autorizados no login:** `zulia-plataforma.firebaseapp.com`,
-  `zulia-plataforma.web.app` e `drakaroline-lavie.ai.studio` (o endereço do AI Studio, posto em
-  9/11/2026 com `scripts/configurar-login-zulia.ts`). Quando houver domínio próprio, ele entra na
+  `zulia-plataforma.web.app` e o endereço do AI Studio, posto com
+  `scripts/configurar-login-zulia.ts`: `drakaroline-lavie.ai.studio` em 9/11/2026; desde
+  17/12/2026 o site é `venusjk.ai.studio`, que entra pelo mesmo script (o antigo sai à mão, no
+  console do Firebase, quando não for mais usado). Quando houver domínio próprio, ele entra na
   lista `DOMINIOS` desse script, e o script roda de novo.
 - **A região do Firestore não muda depois de criado.** Por isso o banco tem de estar em
   `southamerica-east1` antes de receber qualquer dado: as fichas são dados de saúde, e ficar no
