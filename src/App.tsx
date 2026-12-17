@@ -82,6 +82,7 @@ import {
   conferirAcessoAoPainel,
   type AcessoAoPainel,
 } from './services/databaseService';
+import { assinarEnderecoDaClinica } from './services/enderecoDaClinica';
 import { DEFAULT_PROCEDURE_TEMPLATES } from './data/anamnesisInitialData';
 import {
   onAuthChange,
@@ -619,6 +620,13 @@ function MainCatalogApp() {
       if (unsubscribeProcedures) unsubscribeProcedures();
       if (unsubscribeClinic) unsubscribeClinic();
     };
+  }, [painelLiberado]);
+
+  // O nome da clínica nos links da paciente (venusjk.ai.studio/<nome>), na Zulia. Sem ele ainda,
+  // os links saem com o código da clínica, que também abre.
+  useEffect(() => {
+    if (!painelLiberado || !ehZulia) return;
+    return assinarEnderecoDaClinica();
   }, [painelLiberado]);
 
   // Assinatura das fichas-modelo — mesma condição de login das demais coleções.

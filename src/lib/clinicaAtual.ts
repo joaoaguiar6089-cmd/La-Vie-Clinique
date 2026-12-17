@@ -16,7 +16,14 @@ import { clinicaAtual } from './estadoDaClinica';
  */
 
 // O estado (qual clínica) mora num módulo sem o SDK, para quem não precisa do banco.
-export { chaveLocal, clinicaAtual, definirClinicaAtual, definirClinicaDoLink } from './estadoDaClinica';
+export {
+  chaveLocal,
+  clinicaAtual,
+  definirClinicaAtual,
+  definirClinicaDoLink,
+  definirEnderecoDaClinica,
+  enderecoDaClinica,
+} from './estadoDaClinica';
 
 /** A coleção `nome` da clínica do login (ou da raiz, no modo legado). */
 export function colecao(nome: string): CollectionReference {

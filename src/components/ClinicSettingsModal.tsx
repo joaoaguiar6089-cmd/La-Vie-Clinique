@@ -48,6 +48,7 @@ import { ConfirmDialog, ConfirmRequest } from './ConfirmDialog';
 import { SecaoDocumentos } from './ajustes/SecaoDocumentos';
 import { SecaoCelular } from './ajustes/SecaoCelular';
 import { SecaoDados } from './ajustes/SecaoDados';
+import { NomeNosLinks } from './ajustes/NomeNosLinks';
 
 /**
  * A foto da profissional entra em dois lugares com recortes diferentes: o bloco 92×104 da capa do
@@ -81,7 +82,7 @@ type IdDaSecao = 'plano' | 'identidade' | 'contato' | 'equipe' | 'documentos' | 
 const SECOES: Record<IdDaSecao, { rotulo: string; descricao: string; icone: React.ElementType }> = {
   plano: { rotulo: 'Plano', descricao: 'Uso, limites e assinatura', icone: Gem },
   identidade: { rotulo: 'Identidade', descricao: 'Nome, slogan e logo', icone: Building2 },
-  contato: { rotulo: 'Contato e endereço', descricao: 'WhatsApp, Instagram, endereço e CNPJ', icone: Phone },
+  contato: { rotulo: 'Contato e endereço', descricao: 'WhatsApp, Instagram, endereço, CNPJ e links', icone: Phone },
   equipe: { rotulo: 'Equipe', descricao: 'Profissionais e logins de acesso', icone: Stethoscope },
   documentos: { rotulo: 'Documentos (PDF)', descricao: 'Cor, fontes e logo do orçamento, recibo e fichas', icone: FileText },
   catalogo: { rotulo: 'Catálogo', descricao: 'Mensagens do catálogo em PDF', icone: Sparkles },
@@ -741,6 +742,8 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
               <p className="text-[13px] text-ink-soft">
                 O contato e o endereço saem no rodapé do catálogo, nos documentos e nas páginas que a cliente abre pelo link.
               </p>
+
+              {ehZulia && <NomeNosLinks ehAdmin={isAdminUser} base={resolvePublicBase(formData)} />}
 
               <details className="rounded-2xl bg-card border border-line p-4 group">
                 <summary className="cursor-pointer text-[14px] font-semibold text-ink list-none flex items-center gap-2">

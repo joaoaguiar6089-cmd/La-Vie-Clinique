@@ -1,5 +1,6 @@
 import { ehZulia } from './projetoFirebase';
-import { clinicaDoLink } from '../utils/clinicas';
+import { clinicaDoLink, idDeClinicaValido } from '../utils/clinicas';
+import { META_DA_CLINICA, enderecoDoCaminho, enderecoValido } from '../utils/enderecoNoLink';
 
 /**
  * A clínica do login (ou do link da paciente) — o estado de `src/lib/clinicaAtual.ts`, num módulo
@@ -10,10 +11,14 @@ import { clinicaDoLink } from '../utils/clinicas';
  */
 
 let clinicaId: string | null = null;
+/** O nome da clínica nos links (`venusjk.ai.studio/<nome>`), quando já é conhecido. */
+let endereco: string | null = null;
 
-/** Define a clínica do login. `null` volta ao modo legado (raiz). */
+/** Define a clínica do login. `null` volta ao modo legado (raiz). Outra clínica esquece o nome. */
 export function definirClinicaAtual(id: string | null): void {
-  clinicaId = id && id.trim() ? id.trim() : null;
+  const nova = id && id.trim() ? id.trim() : null;
+  if (nova !== clinicaId) endereco = null;
+  clinicaId = nova;
 }
 
 /** A clínica do login, ou `null` no modo legado. */
@@ -22,13 +27,53 @@ export function clinicaAtual(): string | null {
 }
 
 /**
- * Para as páginas da paciente (ficha, orçamento, agendamento), antes de qualquer leitura: define a
- * clínica pelo `c=` do link — ou, sem ele, a dos links antigos da La Vie. Devolve se dá para
- * saber a clínica. No modo legado, sempre `true` e nada muda (raiz).
+ * O nome da clínica nos links (ver `src/utils/enderecoNoLink.ts`), ou `null` enquanto não é
+ * conhecido — aí os links saem com o código da clínica (`c=`), que também abre.
  */
-export function definirClinicaDoLink(search: string): boolean {
+export function enderecoDaClinica(): string | null {
+  return endereco;
+}
+
+/** Guarda o nome da clínica atual nos links. Só vale com uma clínica definida. */
+export function definirEnderecoDaClinica(novo: string | null): void {
+  endereco = clinicaId ? enderecoValido(novo) || null : null;
+}
+
+/** O id que o servidor pôs na página de um link com o nome da clínica (`META_DA_CLINICA`). */
+const clinicaMarcadaNaPagina = (): string | null =>
+  typeof document === 'undefined'
+    ? null
+    : document.querySelector(`meta[name="${META_DA_CLINICA}"]`)?.getAttribute('content') ?? null;
+
+const caminhoDaJanela = (): string => (typeof window === 'undefined' ? '/' : window.location.pathname);
+
+/**
+ * Para as páginas da paciente (ficha, orçamento, agendamento), antes de qualquer leitura: define a
+ * clínica do link. Devolve se dá para saber a clínica. No modo legado, sempre `true` e nada muda
+ * (raiz).
+ *
+ *   - `venusjk.ai.studio/la-vie?…`: o nome da clínica no caminho. O id vem da meta que o servidor
+ *     pôs na página depois de consultar a reserva do nome; sem ela (nome que não existe), não dá.
+ *   - `?…&c=<id>`: o código da clínica, como nos links de antes do nome.
+ *   - nenhum dos dois: a clínica dos links antigos da La Vie.
+ *
+ * `caminho` e `marcadaNaPagina` só existem para os testes; na página, valem os da janela.
+ */
+export function definirClinicaDoLink(
+  search: string,
+  caminho: string = caminhoDaJanela(),
+  marcadaNaPagina: () => string | null = clinicaMarcadaNaPagina
+): boolean {
   if (!ehZulia) return true;
-  const id = clinicaDoLink(new URLSearchParams(search).get('c'));
+  const c = new URLSearchParams(search).get('c');
+  const nome = enderecoDoCaminho(caminho);
+  if (nome && !c) {
+    const id = idDeClinicaValido(marcadaNaPagina()) || null;
+    definirClinicaAtual(id);
+    definirEnderecoDaClinica(id ? nome : null);
+    return !!id;
+  }
+  const id = clinicaDoLink(c);
   definirClinicaAtual(id);
   return !!id;
 }

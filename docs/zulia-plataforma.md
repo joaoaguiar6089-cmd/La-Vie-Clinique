@@ -293,6 +293,9 @@ são apagados com as clínicas deles no começo e no fim:
 ### Links das pacientes
 - Os links passam a levar a clínica (`c=<clinicaId>`). Links antigos da La Vie, sem `c`, abrem
   na clínica da La Vie.
+- Desde 17/12/2026, os links levam o **nome da clínica** no caminho, em vez do código:
+  `venusjk.ai.studio/la-vie?anamnese=…`. Os links com `c=` continuam abrindo. Ver
+  `docs/nome-nos-links.md`.
 
 ### Limites
 - Contadores de uso no documento da clínica, conferidos nas regras do Firestore junto com cada

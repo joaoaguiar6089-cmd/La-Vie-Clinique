@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { criarRotasDoCadastro } from './server/cadastro';
 import { criarRotasDoConectorClaude } from './server/conectorClaude';
 import { criarRotasDoDono } from './server/dono';
+import { clinicaDoEndereco, criarRotasDoEndereco, marcarClinicaNoHtml } from './server/enderecoDaClinica';
 import { criarRotasDaEquipe, manterEquipeSincronizada } from './server/equipe';
 import { apagarArquivosDaClinica, bancoAdmin, espacoDaClinica, PREFIXO_DA_CREDENCIAL } from './server/firebaseAdmin';
 import { criarRotasFichaPublica } from './server/fichaPublica';
@@ -15,7 +16,8 @@ import { criarResolvedorDePreview, type LeitorDoBanco } from './server/previewDo
 import { servirDocumento } from './server/documentosLegais';
 import { servirPrivacidade } from './server/privacidade';
 import { ehZulia, firebaseConfig } from './src/lib/projetoFirebase';
-import { aplicarPreviewNoHtml } from './src/utils/linkPreview';
+import { enderecoDoCaminho } from './src/utils/enderecoNoLink';
+import { aplicarPreviewNoHtml, identificarLink } from './src/utils/linkPreview';
 import { MARCA_DA_LA_VIE, MARCA_DA_PLATAFORMA } from './src/utils/marca';
 
 /**
@@ -97,6 +99,9 @@ app.use('/api/ficha-publica', criarRotasFichaPublica());
 app.use('/api/google-agenda', criarRotasGoogleAgenda());
 // Logins da equipe de cada clínica, na Zulia: criar, mudar papel, desativar (ver server/equipe.ts).
 app.use('/api/equipe', criarRotasDaEquipe());
+// O nome da clínica nos links da paciente (venusjk.ai.studio/<nome>), na Zulia: garantir e trocar
+// (ver server/enderecoDaClinica.ts).
+app.use('/api/endereco-da-clinica', criarRotasDoEndereco());
 // Cadastro sozinho de clínica nova, na Zulia: o login confirmado vira a admin (ver server/cadastro.ts).
 app.use('/api/cadastro', criarRotasDoCadastro());
 // Painel do dono da plataforma: só o login do dono, com o segundo fator (ver server/dono.ts).
@@ -130,13 +135,28 @@ app.use(express.static(dist, { index: false }));
 app.get('*', async (req, res) => {
   const busca = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
 
+  // Link com o nome da clínica (`/la-vie?anamnese=…`, na Zulia): de qual clínica ele é. `null`
+  // quando ninguém tem esse nome — a página diz que o link não vale. Com `c=` no link, vale o `c`,
+  // como na página (`definirClinicaDoLink`). Só nos links de paciente (ficha, orçamento,
+  // agendamento): o painel não precisa, e um endereço qualquer (robôs) não vira leitura do banco.
+  const nomeNoLink = ehZulia && !req.query.c && identificarLink(busca) ? enderecoDoCaminho(req.path) : '';
+  let clinicaDoNome: string | null = null;
+  if (nomeNoLink) {
+    try {
+      clinicaDoNome = await clinicaDoEndereco(nomeNoLink);
+    } catch (erro) {
+      console.warn('[endereco] não foi possível consultar o nome do link:', erro);
+    }
+  }
+
   let html = indexHtml;
   try {
-    const preview = await resolverPreview(busca);
+    const preview = await resolverPreview(busca, nomeNoLink ? clinicaDoNome : undefined);
     if (preview) html = aplicarPreviewNoHtml(indexHtml, preview);
   } catch (erro) {
     console.warn('[preview] falhou, servindo a página padrão:', erro);
   }
+  if (clinicaDoNome) html = marcarClinicaNoHtml(html, clinicaDoNome);
 
   // O título muda de link para link e com o cadastro; nada de guardar a página no navegador.
   res.set('Cache-Control', 'no-cache').type('html').send(html);

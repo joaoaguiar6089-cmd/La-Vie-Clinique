@@ -163,13 +163,19 @@ export const criarResolvedorDePreview = (opcoes: OpcoesDoResolvedor = {}) => {
   /**
    * `search` é o `?...` da URL pedida. `null` quando o endereço não é um link com cartão próprio
    * (o catálogo, por exemplo) — quem chamou então serve o `index.html` como está.
+   *
+   * `clinicaDoNome`: num link com o nome da clínica no caminho (`/la-vie?…`), a clínica desse nome
+   * (`null` quando ninguém tem esse nome). Ausente, vale o `c` do link.
    */
-  return async (search: string): Promise<PreviewDoLink | null> => {
+  return async (search: string, clinicaDoNome?: string | null): Promise<PreviewDoLink | null> => {
     const link = identificarLink(search);
     if (!link) return null;
 
-    // Na Zulia, a clínica do link; `undefined` quando o `c` não presta (o cartão sai genérico).
-    const clinicaId = clinicaDoPedido(new URLSearchParams(search).get('c'), zulia);
+    // Na Zulia, a clínica do link; `undefined` quando o `c` (ou o nome) não presta: cartão genérico.
+    const clinicaId =
+      clinicaDoNome !== undefined && zulia
+        ? clinicaDoNome ?? undefined
+        : clinicaDoPedido(new URLSearchParams(search).get('c'), zulia);
     if (clinicaId === undefined) return previewGenerico(link.fonte);
     const nome = await nomeDaClinica(clinicaId);
 

@@ -1,5 +1,6 @@
 import { ClinicProfile } from '../types';
-import { clinicaAtual } from '../lib/estadoDaClinica';
+import { clinicaAtual, enderecoDaClinica } from '../lib/estadoDaClinica';
+import { enderecoValido } from './enderecoNoLink';
 
 /**
  * Endereço dos links que saem do painel para a paciente: ficha de anamnese, orçamento, link do
@@ -107,24 +108,35 @@ export function resolvePublicBase(clinic?: Pick<ClinicProfile, 'publicBaseUrl'> 
 }
 
 /**
- * Monta um link público a partir da base resolvida. Parâmetros vazios são descartados, e os
- * valores saem codificados.
+ * Monta um link público sobre `base`. Parâmetros vazios são descartados, e os valores saem
+ * codificados. Puro: o painel (`buildPublicLink`) e o servidor (o conector do Claude) usam este.
  *
- * Na Zulia, todo link com parâmetro leva também `c=<clinicaId>`: é por ele que a página da
- * paciente (e o servidor) sabem de qual clínica é a ficha, o orçamento ou o agendamento. No modo
- * legado não há clínica, e o link sai como sempre.
+ * Na Zulia, todo link com parâmetro diz de qual clínica é a ficha, o orçamento ou o agendamento:
+ *   - com o nome da clínica nos links, no caminho: `venusjk.ai.studio/la-vie?anamnese=…`;
+ *   - sem ele (clínica que ainda não tem nome), pelo código: `?anamnese=…&c=<clinicaId>`.
+ * Os dois abrem. No modo legado não há clínica, e o link sai como sempre.
  */
-export function buildPublicLink(
-  clinic: Pick<ClinicProfile, 'publicBaseUrl'> | null | undefined,
-  params: Record<string, string | undefined | null>
+export function montarLinkPublico(
+  base: string,
+  params: Record<string, string | undefined | null>,
+  clinica: { id: string | null; endereco?: string | null }
 ): string {
-  const base = resolvePublicBase(clinic);
-  const clinica = clinicaAtual();
-  const comClinica = clinica && Object.values(params).some((v) => v) ? { ...params, c: clinica } : params;
+  const comParametro = Object.values(params).some((v) => v);
+  const nome = comParametro && clinica.id ? enderecoValido(clinica.endereco) : '';
+  const comClinica = comParametro && clinica.id && !nome ? { ...params, c: clinica.id } : params;
   const query = Object.entries(comClinica)
     .filter(([, valor]) => valor !== undefined && valor !== null && valor !== '')
     .map(([chave, valor]) => `${chave}=${encodeURIComponent(String(valor))}`)
     .join('&');
 
-  return query ? `${base}?${query}` : base;
+  const caminho = nome ? `${base}/${nome}` : base;
+  return query ? `${caminho}?${query}` : caminho;
+}
+
+/** O link público da clínica do painel (ou da página da paciente aberta), com a base do perfil. */
+export function buildPublicLink(
+  clinic: Pick<ClinicProfile, 'publicBaseUrl'> | null | undefined,
+  params: Record<string, string | undefined | null>
+): string {
+  return montarLinkPublico(resolvePublicBase(clinic), params, { id: clinicaAtual(), endereco: enderecoDaClinica() });
 }
