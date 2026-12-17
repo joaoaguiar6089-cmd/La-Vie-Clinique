@@ -7,6 +7,7 @@
  *      procedimentos de exemplo; nada da La Vie, nenhuma paciente);
  *   3. a admin cria o login de uma profissional pela tela, e a claim dela sai certa;
  *   4. os links de anamnese, orçamento e agendamento, com `c=`, abrem e respondem sem login;
+ *      (os links com o nome da clínica têm o seu: `verificar-ponta-a-ponta-nome-nos-links.ts`);
  *   5. a Beta não vê nada da Alfa.
  *
  * Precisa do build no modo Zulia ligado aos emuladores e dos emuladores de pé:
@@ -33,6 +34,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { abrirZulia } from './zuliaAdmin';
 import { criarClinica } from './criar-clinica';
+import { COLECAO_DOS_ENDERECOS, apagarEnderecosDaClinica } from '../server/enderecoDaClinica';
 import { buildPublicLink } from '../src/utils/publicLinks';
 import { definirClinicaAtual } from '../src/lib/estadoDaClinica';
 import { MARCA_DA_PLATAFORMA } from '../src/utils/marca';
@@ -93,6 +95,7 @@ const limparTestes = async (): Promise<string[]> => {
   }
   for (const c of clinicas) {
     await zulia.db.recursiveDelete(zulia.db.doc(`clinicas/${c}`));
+    await apagarEnderecosDaClinica(zulia.db, c);
     await zulia.bucket.deleteFiles({ prefix: `clinicas/${c}/` }).catch(() => {});
   }
   return [...clinicas];
@@ -200,8 +203,9 @@ async function main() {
     ok('nenhuma paciente de exemplo', pacientes.empty && fichas.empty);
     const perfil = (await zulia.db.doc(`clinicas/${alfa.id}/clinic_settings/main_profile`).get()).data();
     ok('o perfil continua o da Alfa (nada da La Vie)', perfil?.name === 'Clínica Alfa' && !JSON.stringify(perfil).includes('Karoline'));
-    const raiz = await zulia.db.listCollections();
-    ok('nada foi gravado fora de clinicas/', raiz.map((c) => c.id).join(',') === 'clinicas', raiz.map((c) => c.id).join(','));
+    // Fora de clinicas/, só a reserva do nome nos links, que o servidor grava (não o painel).
+    const raiz = (await zulia.db.listCollections()).map((c) => c.id).filter((id) => id !== COLECAO_DOS_ENDERECOS);
+    ok('nada foi gravado fora de clinicas/', raiz.join(',') === 'clinicas', raiz.join(','));
     await pagina.waitForTimeout(1500);
     const textoDoPainel = await pagina.locator('body').innerText();
     ok('o painel não mostra "La Vie" nem "Karoline"', !/La Vie|Karoline/i.test(textoDoPainel));

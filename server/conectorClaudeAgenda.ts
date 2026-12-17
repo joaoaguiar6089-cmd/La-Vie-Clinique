@@ -35,7 +35,8 @@ import {
   PROCEDIMENTO_AVALIACAO_ID,
   procedimentoAvaliacaoPadrao,
 } from '../src/utils/procedimentoAvaliacao';
-import { resolvePublicBase } from '../src/utils/publicLinks';
+import { enderecoValido } from '../src/utils/enderecoNoLink';
+import { montarLinkPublico, resolvePublicBase } from '../src/utils/publicLinks';
 import { duracoesDasLinhas, horariosEmSequencia, membrosDaVisita, visitaComoUmAtendimento } from '../src/utils/visitas';
 import { buildWhatsAppUrl } from '../src/utils/whatsapp';
 import { colecaoDaClinica } from './clinicas';
@@ -152,6 +153,8 @@ export interface BancoDaClinica {
   marcarGoogle(atendimentoId: string, marca: MarcaGoogleAgenda): Promise<void>;
   /** As contas do Google Agenda da clínica, e se o recurso está ligado para ela. */
   googleAgenda(): Promise<{ ligado: boolean; contas: Record<string, ContaGoogleAgenda> }>;
+  /** O nome da clínica nos links (`clinicas/{c}.endereco`), ou `null` sem nome. */
+  endereco?(): Promise<string | null>;
 }
 
 /** Tira `undefined` de tudo, também dentro de listas e objetos — como o `cleanForFirestore` do painel. */
@@ -291,6 +294,10 @@ export function bancoDaClinicaNoFirestore(db: Firestore, clinicaId: string | nul
       ]);
       const ligado = !docDaClinica || clinica?.data()?.recursos?.googleAgenda === true;
       return { ligado, contas: (config.data()?.contas || {}) as Record<string, ContaGoogleAgenda> };
+    },
+    async endereco() {
+      if (!docDaClinica) return null;
+      return enderecoValido((await docDaClinica.get()).data()?.endereco) || null;
     },
   };
 }
@@ -552,10 +559,26 @@ export interface PedidoDeAgendamento {
 /** Leva os atendimentos ao Google Agenda da profissional. Devolve o que dizer à pessoa. */
 export type EnviarAoGoogle = (registros: Attendance[], perfil: ClinicProfile, catalogo: Procedure[]) => Promise<string>;
 
-/** O endereço que a cliente abre — o mesmo do `buildPublicLink` do painel. */
-export const enderecoDoLink = (perfil: ClinicProfile, token: string, clinicaId: string | null): string =>
-  `${resolvePublicBase(perfil)}?agendamento=${encodeURIComponent(token)}` +
-  (clinicaId ? `&c=${encodeURIComponent(clinicaId)}` : '');
+/**
+ * O endereço que a cliente abre — o mesmo do `buildPublicLink` do painel: com o nome da clínica
+ * no caminho (`/la-vie?agendamento=…`) ou, sem nome, com o código (`?agendamento=…&c=…`).
+ */
+export const enderecoDoLink = (
+  perfil: ClinicProfile,
+  token: string,
+  clinicaId: string | null,
+  endereco?: string | null
+): string => montarLinkPublico(resolvePublicBase(perfil), { agendamento: token }, { id: clinicaId, endereco });
+
+/** O nome da clínica nos links; sem ele (ou sem conseguir ler), o link sai com o código. */
+const enderecoDoBanco = async (banco: BancoDaClinica): Promise<string | null> => {
+  try {
+    return banco.endereco ? await banco.endereco() : null;
+  } catch (e) {
+    console.warn('[conector-claude] sem o nome da clínica nos links:', (e as Error).message);
+    return null;
+  }
+};
 
 /** A cópia pública da visita (`appointment_links`), como `garantirLinkDoAgendamento` monta. */
 const snapshotDaVisita = (membros: Attendance[], perfil: ClinicProfile, catalogo: Procedure[]) => ({
@@ -718,7 +741,7 @@ export async function agendar(
     }
   }
 
-  const link = enderecoDoLink(perfil, token, banco.clinicaId);
+  const link = enderecoDoLink(perfil, token, banco.clinicaId, await enderecoDoBanco(banco));
   return {
     agendado: true,
     atendimentos: registros.map((r) => ({ id: r.id, hora: r.hora, procedimento: nomeDosProcedimentos(r) })),
@@ -756,7 +779,7 @@ export async function linkDeConfirmacao(banco: BancoDaClinica, atendimentoId: st
     snapshotDaVisita(membros, perfil, catalogo),
     membros.filter((m) => m.linkToken !== token).map((m) => m.id)
   );
-  const link = enderecoDoLink(perfil, token, banco.clinicaId);
+  const link = enderecoDoLink(perfil, token, banco.clinicaId, await enderecoDoBanco(banco));
   return {
     paciente: atendimento.pacienteNome,
     quando: `${dataExtensa(atendimento.data)}${atendimento.hora ? ` às ${atendimento.hora}` : ''}`,

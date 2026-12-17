@@ -4,6 +4,7 @@ import type { Firestore } from 'firebase-admin/firestore';
 import { ehZulia, usaEmuladores } from '../src/lib/projetoFirebase';
 import { aceiteEmDia } from '../src/utils/documentosLegais';
 import { usoDe, type Plano } from '../src/utils/planos';
+import { apagarEnderecosDaClinica } from './enderecoDaClinica';
 import { authAdmin, bancoAdmin, servidorGerenciaLogins } from './firebaseAdmin';
 import { loginDoPedido, type LoginDoPainel } from './login';
 
@@ -355,6 +356,8 @@ export async function apagarClinica(
   }
 
   await db.recursiveDelete(ref);
+  // O nome dela nos links fica livre para outra clínica (ver server/enderecoDaClinica.ts).
+  await apagarEnderecosDaClinica(db, clinicaId);
   const agora = new Date().toISOString();
   await db.doc('clinicas_apagadas/' + clinicaId).set({
     nome: texto(dados.nome) || clinicaId,
