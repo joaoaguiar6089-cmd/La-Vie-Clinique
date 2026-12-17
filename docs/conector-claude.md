@@ -6,7 +6,7 @@ Glútea, Fase 1, sexta às 14h com a Dra. Karoline". O Claude confere a agenda, 
 confirmação** da cliente, com a mensagem pronta para o WhatsApp — o mesmo link do botão "Copiar
 link de confirmação".
 
-É um servidor MCP no próprio site, em `https://drakaroline-lavie.ai.studio/api/mcp`, com login
+É um servidor MCP no próprio site, em `https://venusjk.ai.studio/api/mcp`, com login
 pelo login do painel.
 
 ## Como conectar (uma vez, por pessoa)
@@ -14,7 +14,7 @@ pelo login do painel.
 1. Publicar o site pelo AI Studio (a partir da `main`).
 2. No Claude: **Customize → Connectors → + Add → Add custom connector**.
    - Nome: "Agenda da clínica" (ou o que quiser).
-   - URL: `https://drakaroline-lavie.ai.studio/api/mcp`
+   - URL: `https://venusjk.ai.studio/api/mcp`
    - Login (OAuth client): pode deixar o padrão, **"Use Claude's published identity"**. "Register
      automatically" também funciona.
 3. **Connect**. Abre a tela de login do painel: entrar com um login **da equipe da clínica** e
@@ -124,9 +124,9 @@ O endereço público do OAuth (emissor e `resource`) é o `ENDERECO_DO_SITE`
 endereço digitado no Claude. Para outro endereço (domínio próprio, teste local), a variável
 `ENDERECO_DO_CONECTOR`. Depois de publicar, conferir:
 
-    curl https://drakaroline-lavie.ai.studio/.well-known/oauth-protected-resource/api/mcp
+    curl https://venusjk.ai.studio/.well-known/oauth-protected-resource/api/mcp
 
-O `resource` tem de ser `https://drakaroline-lavie.ai.studio/api/mcp`.
+O `resource` tem de ser `https://venusjk.ai.studio/api/mcp`.
 
 **LGPD:** com o conector, nome e telefone das pacientes passam pelo Claude (Anthropic) quando a
 equipe o usa. Vale citar isso na Política de Privacidade e no Acordo de Tratamento de Dados.

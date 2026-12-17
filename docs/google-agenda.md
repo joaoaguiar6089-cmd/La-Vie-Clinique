@@ -1,12 +1,15 @@
 # Google Agenda
 
 Cada profissional conecta a conta Google dela, e os agendamentos dela passam a aparecer no Google
-Agenda, num calendário próprio chamado **"La Vie Clinique"**.
+Agenda, num calendário próprio chamado **"Venus JK"** (o nome da plataforma). Os calendários
+criados antes de 17/12/2026 se chamavam "La Vie Clinique": ganham o nome novo quando a
+profissional reconecta, ou podem ser renomeados à mão no Google — o sistema acha o calendário pelo
+id, não pelo nome.
 
 - **Mão única.** A agenda do painel é a oficial. O que muda no painel vai para o Google (criar,
   mudar horário, trocar de profissional, confirmar, remarcar, excluir). O que for mudado no Google
   não volta para o painel e é sobrescrito na próxima mudança daquele agendamento.
-- **Só o calendário "La Vie Clinique".** A permissão pedida (`calendar.app.created`) deixa o
+- **Só o calendário "Venus JK".** A permissão pedida (`calendar.app.created`) deixa o
   sistema criar esse calendário e mexer só nele. Os compromissos pessoais da profissional ficam
   fora do alcance.
 - **O que aparece no evento:** nome da paciente, procedimento, horário, endereço da clínica, ✓
@@ -29,15 +32,15 @@ dona do projeto do Firebase. No seletor de projeto, no alto da tela, escolha
 **1.2. Tela de consentimento** (menu ☰ → *Google Auth Platform*, ou
 [este link](https://console.cloud.google.com/auth/overview?project=database-dra-karoline)).
 Se aparecer **Primeiros passos** (*Get started*), preencha o assistente: nome do app
-"La Vie Clinique", e-mail de suporte, público **Externo**, e-mail de contato, aceite a política →
+"Venus JK", e-mail de suporte, público **Externo**, e-mail de contato, aceite a política →
 **Criar**. Depois, no menu da esquerda:
 
 - **Branding** — sem estes dois links o Google não libera o "Publicar app":
-  - *Página inicial do aplicativo:* `https://drakaroline-lavie.ai.studio`
-  - *Link da Política de Privacidade:* `https://drakaroline-lavie.ai.studio/privacidade` (página
+  - *Página inicial do aplicativo:* `https://venusjk.ai.studio`
+  - *Link da Política de Privacidade:* `https://venusjk.ai.studio/privacidade` (página
     servida pelo `server/privacidade.ts`; só existe depois de publicar o site).
   - *Termos de Serviço:* pode ficar em branco.
-  - *Domínios autorizados:* `drakaroline-lavie.ai.studio`.
+  - *Domínios autorizados:* `venusjk.ai.studio`.
   - **Salvar.**
 - **Público-alvo** (*Audience*): em "Status de publicação", clique em **Publicar app** e confirme.
   Tem de ficar **Em produção**: no modo "Teste" o Google derruba a autorização a cada 7 dias.
@@ -55,7 +58,7 @@ Menu da esquerda → **Clientes** (*Clients*) → **+ Criar cliente**
 - **Nome:** "Google Agenda do painel" (só para reconhecer depois).
 - **Origens JavaScript autorizadas:** deixar em branco.
 - **URIs de redirecionamento autorizados:** **+ Adicionar URI** →
-  `https://drakaroline-lavie.ai.studio/api/google-agenda/retorno` (exatamente assim, sem barra no
+  `https://venusjk.ai.studio/api/google-agenda/retorno` (exatamente assim, sem barra no
   fim).
 - **Criar.**
 
@@ -88,10 +91,10 @@ trocada, as profissionais precisam reconectar.
 
 ### 3. Conectar cada profissional
 
-No **site publicado** (`drakaroline-lavie.ai.studio`), logada: Configurações → Agenda → Google
+No **site publicado** (`venusjk.ai.studio`), logada: Configurações → Agenda → Google
 Agenda → **Conectar** ao lado do nome. Na janela do Google, entrar com a conta Google da
 profissional (o e-mail de login dela já vem sugerido). No aviso "O Google não verificou este app",
-tocar em **Avançado** → **Acessar La Vie Clinique** e deixar marcada a permissão da agenda.
+tocar em **Avançado** → **Acessar Venus JK** e deixar marcada a permissão da agenda.
 
 Depois de conectar, a sincronização funciona de qualquer lugar onde o painel estiver aberto,
 inclusive dentro do AI Studio.
@@ -101,7 +104,7 @@ inclusive dentro do AI Studio.
 Antes de tudo, veja se o servidor tem as duas chaves:
 
 ```
-curl https://drakaroline-lavie.ai.studio/api/google-agenda/status
+curl https://venusjk.ai.studio/api/google-agenda/status
 ```
 
 `{"configurado":false}` = falta `GOOGLE_AGENDA_CLIENT_ID` ou `GOOGLE_AGENDA_CLIENT_SECRET` nos
@@ -135,7 +138,7 @@ parâmetro na URL da tela do Google.** Com os campos trocados, quem viaja na URL
 Para conferir qual ID está no ar sem clicar em nada:
 
 ```
-curl https://drakaroline-lavie.ai.studio/api/google-agenda/status
+curl https://venusjk.ai.studio/api/google-agenda/status
 ```
 
 O campo `problema`, quando aparece, diz o que está errado nas duas variáveis.
@@ -162,7 +165,7 @@ certo, só a chave que não. As três causas, em ordem de frequência:
    `configurado:true` do mesmo jeito.
 
 Como resolver sem adivinhar: em *Clientes*, abra o cliente cujo **URI de redirecionamento** é
-`https://drakaroline-lavie.ai.studio/api/google-agenda/retorno` — é esse, e só esse, que o
+`https://venusjk.ai.studio/api/google-agenda/retorno` — é esse, e só esse, que o
 sistema usa. Confira se o **ID do cliente** dele é igual ao `GOOGLE_AGENDA_CLIENT_ID` dos
 Secrets. Nesse mesmo cliente, **Adicionar chave secreta**, copie a nova (`GOCSPX-…`), salve em
 `GOOGLE_AGENDA_CLIENT_SECRET` e **publique o app**. Depois, conectar de novo.
@@ -197,10 +200,10 @@ Painel (qualquer tela muda um atendimento)
   enviando a mesma mudança escrevem no mesmo evento.
 - **Falhas:** cada envio que falha tenta de novo sozinho (2 min, 4 min… até 1 h). Servidor fora do
   ar: pausa de 10 min. Autorização recusada pelo Google (acesso removido, senha trocada,
-  calendário "La Vie Clinique" apagado): a conta fica marcada "Precisa reconectar" nas
+  calendário "Venus JK" apagado): a conta fica marcada "Precisa reconectar" nas
   Configurações e nada daquela profissional é enviado até ela reconectar. Reconectando na mesma
   conta Google, o mesmo calendário é reaproveitado.
-- **Desconectar** revoga a autorização no Google e para os envios. O calendário "La Vie Clinique"
+- **Desconectar** revoga a autorização no Google e para os envios. O calendário "Venus JK"
   continua na conta dela e pode ser apagado por lá.
 
 ## Verificação

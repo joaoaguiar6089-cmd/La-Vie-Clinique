@@ -347,7 +347,7 @@ e capturaria distorcido um `transform: scale`. O arquivo sai como
 - **O link não pode pedir senha.** A base do link vem de `utils/publicLinks.ts`:
   o endereço configurado em Configurações → "Endereço público do sistema" se ele
   abrir sem login e não for um endereço antigo do site, senão `ENDERECO_DO_SITE`
-  (hoje `https://drakaroline-lavie.ai.studio`). Os endereços do AI Studio
+  (hoje `https://venusjk.ai.studio`). Os endereços do AI Studio
   `ais-dev-…` / `ais-pre-…` e `aistudio.google.com` pedem login do Google e nunca
   são usados. Quando o perfil guarda um endereço que não serve, o App o troca
   sozinho pelo `ENDERECO_DO_SITE`.

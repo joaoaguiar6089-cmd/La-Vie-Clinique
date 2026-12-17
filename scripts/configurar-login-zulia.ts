@@ -17,6 +17,9 @@
  *   (PROJETO_DE_TESTES=1: no projeto de testes)
  *
  * Os domínios a garantir ficam em DOMINIOS, abaixo. Quando houver domínio próprio, ele entra ali.
+ * O script só acrescenta: um endereço que o site deixou de usar (como `drakaroline-lavie.ai.studio`,
+ * trocado por `venusjk.ai.studio` em 17/12/2026) sai à mão, no console do Firebase
+ * (Authentication → Configurações → Domínios autorizados).
  *
  * Credencial: ZULIA_CLIENT_EMAIL e ZULIA_PRIVATE_KEY (papel que muda a configuração do login, como
  * Editor ou Administrador do Firebase Authentication).
@@ -24,7 +27,7 @@
 import { abrirZulia } from './zuliaAdmin';
 
 /** Os endereços em que o painel da Zulia roda e que o login precisa aceitar. */
-const DOMINIOS = ['drakaroline-lavie.ai.studio'];
+const DOMINIOS = ['venusjk.ai.studio'];
 
 const API = 'https://identitytoolkit.googleapis.com/admin/v2';
 

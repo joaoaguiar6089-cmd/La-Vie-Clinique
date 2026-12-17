@@ -1,7 +1,8 @@
 {
-  "name": "La Vie Clinique - Indaiatuba",
-  "description": "Catálogo editorial, gerenciador de procedimentos estéticos e módulo completo de fichas de anamnese da La Vie Clinique em Indaiatuba.",
+  "name": "Venus JK",
+  "description": "Venus JK — plataforma de atendimentos estéticos: agenda, fichas de anamnese, orçamentos e catálogo de procedimentos de cada clínica.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }
-

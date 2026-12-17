@@ -542,7 +542,7 @@ async function principal() {
   if (process.env.MOSTRAR) console.log(opcoes.texto, '\n', agenda.texto, '\n', comAviso.texto, '\n', feito.texto);
   const link = new URL(feito.dados?.link_de_confirmacao || 'http://x');
   const token = link.searchParams.get('agendamento') || '';
-  ok('link com o token e a clínica (c=clinA)', !!token && link.searchParams.get('c') === 'clinA' && link.origin === 'https://drakaroline-lavie.ai.studio', link.toString());
+  ok('link com o token e a clínica (c=clinA)', !!token && link.searchParams.get('c') === 'clinA' && link.origin === 'https://venusjk.ai.studio', link.toString());
   const criado = [...clinicaA.atendimentos.values()].find((a) => a.linkToken === token);
   ok(
     'atendimento como o painel grava',

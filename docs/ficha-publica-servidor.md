@@ -66,7 +66,7 @@ vierem junto, não tem problema. Depois **apague o arquivo `.json` do computador
 
 Publique o app no AI Studio e abra:
 
-<https://drakaroline-lavie.ai.studio/api/ficha-publica/status>
+<https://venusjk.ai.studio/api/ficha-publica/status>
 
 O esperado é:
 

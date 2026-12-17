@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import express, { type Request, type Response, type Router } from 'express';
 import type { Firestore } from 'firebase-admin/firestore';
 import { ehZulia } from '../src/lib/projetoFirebase';
+import { MARCA_DA_PLATAFORMA } from '../src/utils/marca';
 import { ENDERECO_DO_SITE } from '../src/utils/publicLinks';
 import { caminhoDaColecao } from './clinicas';
 import { bancoAdmin } from './firebaseAdmin';
@@ -18,7 +19,7 @@ import { loginDoPedido, type LoginDoPainel } from './login';
  * com uma chave que só este servidor tem, e o painel guarda no banco só a versão cifrada: quem lê
  * o banco não consegue usá-la, e o servidor não precisa de credencial do banco para nada.
  *
- * Permissão pedida: `calendar.app.created` — criar o calendário "La Vie Clinique" e mexer só nos
+ * Permissão pedida: `calendar.app.created` — criar o calendário "Venus JK" e mexer só nos
  * eventos dele. O sistema não vê nem altera os compromissos pessoais da profissional.
  *
  * Rotas (todas em /api/google-agenda):
@@ -39,7 +40,13 @@ import { loginDoPedido, type LoginDoPainel } from './login';
 
 const ESCOPOS = ['openid', 'email', 'https://www.googleapis.com/auth/calendar.app.created'];
 const ESCOPO_AGENDA = 'https://www.googleapis.com/auth/calendar.app.created';
-export const NOME_DO_CALENDARIO = 'La Vie Clinique';
+/**
+ * O nome do calendário que o sistema cria na conta Google da profissional: o da plataforma. Até
+ * 17/12/2026 era "La Vie Clinique"; um calendário criado antes ganha o nome novo quando a
+ * profissional reconecta (ou pode ser renomeado à mão no Google, que o sistema o acha pelo id).
+ */
+export const NOME_DO_CALENDARIO = MARCA_DA_PLATAFORMA;
+const DESCRICAO_DO_CALENDARIO = `Agendamentos do painel ${MARCA_DA_PLATAFORMA}. Alterações feitas aqui não voltam para o sistema.`;
 const FUSO = 'America/Sao_Paulo';
 const CANAL = 'lavie-google-agenda';
 const API_AGENDA = 'https://www.googleapis.com/calendar/v3';
@@ -385,7 +392,7 @@ const paginaDeRetorno = (resultado: Record<string, unknown>): string => {
   const dados = JSON.stringify(resultado).replace(/</g, '\\u003c');
   return `<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Google Agenda · La Vie Clinique</title></head>
+<title>Google Agenda · ${MARCA_DA_PLATAFORMA}</title></head>
 <body style="font-family:system-ui,sans-serif;padding:32px;color:#2b2420;line-height:1.5">
 <p id="mensagem">Concluindo…</p>
 <script>
@@ -570,15 +577,26 @@ export const criarRotasGoogleAgenda = (opcoes: OpcoesDaAgenda = {}): Router => {
       const acesso = tokens.access_token as string;
       let calendarioId = '';
       // Reconectando: reaproveita o calendário que já existe, em vez de criar um segundo
-      // "La Vie Clinique" na mesma conta.
+      // calendário do sistema na mesma conta.
       if (decodificado.calendario) {
-        const existente = await chamarAgenda('GET', `/calendars/${encodeURIComponent(decodificado.calendario)}`, acesso);
-        if (existente.status === 200) calendarioId = decodificado.calendario;
+        const caminho = `/calendars/${encodeURIComponent(decodificado.calendario)}`;
+        const existente = await chamarAgenda('GET', caminho, acesso);
+        if (existente.status === 200) {
+          calendarioId = decodificado.calendario;
+          // Calendário de antes da troca de nome ("La Vie Clinique"): passa a ter o nome de agora.
+          // Se o Google recusar, a conexão segue igual, só com o nome antigo.
+          if (existente.json?.summary !== NOME_DO_CALENDARIO) {
+            await chamarAgenda('PATCH', caminho, acesso, {
+              summary: NOME_DO_CALENDARIO,
+              description: DESCRICAO_DO_CALENDARIO,
+            }).catch(() => undefined);
+          }
+        }
       }
       if (!calendarioId) {
         const criado = await chamarAgenda('POST', '/calendars', acesso, {
           summary: NOME_DO_CALENDARIO,
-          description: 'Agendamentos do painel da La Vie Clinique. Alterações feitas aqui não voltam para o sistema.',
+          description: DESCRICAO_DO_CALENDARIO,
           timeZone: FUSO,
         });
         if (criado.status !== 200 || !criado.json?.id) {
@@ -659,8 +677,8 @@ export const criarRotasGoogleAgenda = (opcoes: OpcoesDaAgenda = {}): Router => {
         resultados.push({ eventoId, ok: true });
       } catch (e) {
         if (e instanceof CalendarioApagado) {
-          // A profissional apagou o calendário "La Vie Clinique" no Google: só reconectando.
-          res.status(409).json({ erro: 'conta-invalida', motivo: 'o calendário "La Vie Clinique" foi apagado no Google' });
+          // A profissional apagou o calendário do sistema no Google: só reconectando.
+          res.status(409).json({ erro: 'conta-invalida', motivo: 'o calendário do sistema foi apagado no Google' });
           return;
         }
         // 401: a autorização de 1 hora guardada não vale mais. A próxima tentativa troca outra —

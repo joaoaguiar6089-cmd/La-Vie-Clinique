@@ -7,13 +7,14 @@ import {
 } from '../types';
 import { intervaloDoAtendimento } from './agenda';
 import { DataISO, nomeDosProcedimentos } from './attendances';
+import { MARCA_DA_PLATAFORMA } from './marca';
 
 /**
  * Regras puras da sincronização com o Google Agenda: que agendamento vai para o Google, com que
  * texto, e o que precisa ser enviado agora para o Google ficar igual à agenda do painel.
  *
  * A sincronização é de **mão única**. A agenda do painel é a oficial; o Google Agenda de cada
- * profissional é um espelho, num calendário próprio chamado "La Vie Clinique". O que alguém
+ * profissional é um espelho, num calendário próprio chamado "Venus JK". O que alguém
  * mudar no Google não volta para o painel — e é sobrescrito na próxima mudança do agendamento.
  *
  * Como o painel sabe o que já foi enviado: cada atendimento guarda uma marca
@@ -27,7 +28,8 @@ import { DataISO, nomeDosProcedimentos } from './attendances';
  * dois.
  */
 
-export const NOME_DO_CALENDARIO = 'La Vie Clinique';
+/** O nome da plataforma (até 17/12/2026, "La Vie Clinique"; ver `server/googleAgenda.ts`). */
+export const NOME_DO_CALENDARIO = MARCA_DA_PLATAFORMA;
 export const FUSO_DA_CLINICA = 'America/Sao_Paulo';
 
 /** O evento como o servidor o recebe — o servidor só monta o corpo do Google a partir disto. */
@@ -125,7 +127,7 @@ export const eventoDoAtendimento = (
     descricao: [
       situacao,
       '',
-      'Agendamento do painel da La Vie Clinique. Para mudar, use o painel — o que for alterado aqui no Google não volta para o sistema.',
+      `Agendamento do painel ${MARCA_DA_PLATAFORMA}. Para mudar, use o painel — o que for alterado aqui no Google não volta para o sistema.`,
     ].join('\n'),
     local: local.length > 0 ? local.join(' — ') : undefined,
     inicio: dataHora(a.data, intervalo.inicioMin),
