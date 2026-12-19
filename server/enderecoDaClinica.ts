@@ -86,16 +86,26 @@ const candidatos = (nome: string, clinicaId: string): string[] => {
 };
 
 /**
- * O nome da clínica nos links; sem nome ainda, reserva um a partir do nome da clínica
- * (`clinicas/{c}.nome`), com "-2", "-3"… quando já está em uso.
+ * O nome da clínica nos links; sem nome ainda, reserva um a partir do nome da clínica, com "-2",
+ * "-3"… quando já está em uso.
+ *
+ * O nome de partida é o que a clínica usa hoje — o do perfil público, que a equipe muda nas
+ * Configurações. `clinicas/{c}.nome` é o do dia em que a clínica entrou na plataforma e não
+ * acompanha as mudanças (na clínica nº 1, ainda "La Vie"): só vale quando o perfil não tem nome.
  */
 export async function garantirEndereco(db: Firestore, clinicaId: string): Promise<string> {
-  const dados = (await db.doc(`clinicas/${clinicaId}`).get()).data();
+  const [clinica, perfil] = await Promise.all([
+    db.doc(`clinicas/${clinicaId}`).get(),
+    db.doc(`clinicas/${clinicaId}/clinic_settings/public_profile`).get(),
+  ]);
+  const dados = clinica.data();
   if (!dados) throw new ErroDoEndereco(404, 'clinica-nao-encontrada');
   const atual = enderecoValido(dados.endereco);
   if (atual) return atual;
 
-  for (const endereco of candidatos(String(dados.nome || ''), clinicaId)) {
+  const doPerfil = typeof perfil.data()?.name === 'string' ? String(perfil.data()?.name).trim() : '';
+  const nome = doPerfil || String(dados.nome || '');
+  for (const endereco of candidatos(nome, clinicaId)) {
     try {
       return await reservarEndereco(db, clinicaId, endereco, { soSeSemNome: true });
     } catch (erro) {
