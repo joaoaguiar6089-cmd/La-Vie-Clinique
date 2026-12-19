@@ -202,6 +202,13 @@ async function main() {
   ok('garantir de novo devolve o mesmo, sem criar outro', (await garantirEndereco(db, 'u9JYfN')) === 'la-vie');
   ok('outra clínica com o mesmo nome ganha "-2"', (await garantirEndereco(db, 'outraA')) === 'la-vie-2');
   ok('clínica que não existe: 404', await lancaCom(() => garantirEndereco(db, 'naoexiste'), 'clinica-nao-encontrada'));
+  // O nome do cadastro na plataforma fica velho; o do perfil é o que a clínica usa hoje.
+  docs.set('clinicas/padma1', { nome: 'La Vie - Clínica de Estética Facial e Corporal' });
+  docs.set('clinicas/padma1/clinic_settings/public_profile', { name: 'Clínica Padma' });
+  ok('o nome automático sai do nome do perfil, não do cadastro antigo', (await garantirEndereco(db, 'padma1')) === 'clinica-padma');
+  docs.set('clinicas/semperfil', { nome: 'Bella Pele' });
+  docs.set('clinicas/semperfil/clinic_settings/public_profile', { name: '   ' });
+  ok('perfil sem nome: vale o nome do cadastro', (await garantirEndereco(db, 'semperfil')) === 'bella-pele');
 
   ok('trocar para um nome livre', (await trocarEndereco(db, 'u9JYfN', 'La-Vie-Clinique ')) === 'la-vie-clinique');
   ok('… o nome antigo continua reservado para ela (links já enviados abrem)', docs.get(`${COLECAO_DOS_ENDERECOS}/la-vie`)?.clinicaId === 'u9JYfN');
