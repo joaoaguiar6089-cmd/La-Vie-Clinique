@@ -156,10 +156,33 @@ Modal com seções empilhadas, no padrão de `ProcedureFormModal` /
   **margem** ficam escondidos por padrão; aparecem só a quantidade, o valor por unidade para a
   cliente e o **valor da linha** (quantidade × valor para a cliente — a soma delas é o valor do
   item).
+- O **valor da linha é editável** (2026-12-20): ver "Calculadora da linha", logo abaixo.
 - Um olho pequeno e discreto no canto do título "Procedimentos e produtos" mostra tudo de novo.
   É o mesmo interruptor do "Ver custo e margem" do custo de material, lá embaixo: ligar um liga o
   outro. Volta a ficar desligado a cada abertura do formulário (`mostrarCustos` em
   `useOrcamentoEmEdicao`).
+
+**Calculadora da linha e campos com vírgula** (2026-12-20)
+- O preço não fica mais preso à unidade do estoque. Na linha de consumo (e no custo de material e
+  no detalhe de materiais do Financeiro, que usam o mesmo `EditorDeMateriais`), as caixas de total
+  — **"Valor da linha"** / **"Total para a cliente"** e **"Total custo do produto"** — viram campos,
+  com um lápis. A regra é a mesma em todo lugar:
+  - mudou a quantidade: o preço por unidade fica e o total é refeito;
+  - mudou o preço por unidade: o total é refeito;
+  - digitou o total: preço por unidade = total ÷ quantidade (`unitarioPeloTotal`).
+- Exemplo: 60 ml de ácido hialurônico por R$ 3.250 → digitar "3.250,00" no total dá R$ 54,1667
+  por ml, e o item soma exatamente R$ 3.250,00. A divisão é gravada **sem arredondar**; quem
+  arredonda é a linha (`valorClienteDaLinha`, em centavos), então quantidade × preço volta ao total
+  digitado — por ml ou por frasco de 10 ml, tanto faz.
+- Sem quantidade, o total fica desabilitado, com a dica "informe a quantidade".
+- O item de produto ganha o terceiro campo, **"Total da linha"**, com a mesma regra
+  (`ajustarItemDoProduto(item, { total })`).
+- **Todos os campos de valor desta rotina aceitam vírgula** (`CampoDecimal`, texto com teclado
+  numérico): quantidade, preços por unidade, totais, valor de tabela, novo valor com desconto,
+  desconto em %, entrada, e o custo/repasse/caixa do cadastro do estoque. A leitura é a brasileira
+  (`lerNumeroBR`): "3.250,00" → 3250; "54,17"; "0,0035"; sem vírgula, o ponto é casa decimal
+  ("1.5" → 1,5), exceto em campo de dinheiro, onde "3.250" é milhar. O campo guarda o que se
+  digita (não some o "2," no meio) e, ao sair, reescreve com vírgula.
 
 **Produtos do estoque** (2026-10-16)
 - Ao lado de "+ Adicionar procedimento", **"+ Adicionar produto"** (`ProdutoSearchAdd`) busca
@@ -204,6 +227,15 @@ Modal com seções empilhadas, no padrão de `ProcedureFormModal` /
   pública mostram o aviso "sem juros até Nx" — o valor da parcela continua nominal
   (`valor ÷ parcelas`), porque sem a taxa da operadora não há como calcular o valor
   real com juros; é só um aviso de que a partir dali pode entrar juros da maquininha.
+- **Cartão com entrada** (2026-12-20): na forma cartão, a pílula **"Com entrada"** abre o valor da
+  entrada (R$) e a forma dela — **"Entrada no Pix"** ou **"Em dinheiro"**. O restante vai para o
+  cartão, nas parcelas escolhidas. É **só para constar no documento**: não mexe em status nem em
+  recebimentos (quem acompanha pagamento a pagamento é o parcelado sem cartão). Grava
+  `entrada` e `formaDaEntrada` na opção; entrada zerada ou desligada some ao salvar. A entrada
+  que cobre o valor todo mostra aviso. No formulário, no PDF e no link a linha fica
+  "Cartão de crédito, 5×" com a nota "entrada de R$ 1.000,00 no Pix, o restante no cartão" e o
+  valor "R$ 1.000,00 + 5 × R$ 450,00", num texto só (`descricaoDaFormaDePagamento`, mesmo motivo
+  de `valorDoParcelado`). O recibo de um orçamento assim já abre em "Entrada + restante".
 - Textarea de negociação (entrada, datas combinadas) e campo de observações — ambos
   saem como notas abaixo das formas de pagamento no PDF, aplicando-se ao orçamento
   inteiro, não a uma forma específica.
@@ -255,8 +287,10 @@ que valia só para "cartão principal + Pix alternativo"):
 para cada opção de pagamento:
   descontoValor = temDesconto ? totalBruto * pct / 100 : 0
   valorFinal    = totalBruto - descontoValor
+  entrada       = forma === 'cartao' && entrada > 0 ? min(entrada, valorFinal) : 0
+  restante      = valorFinal - entrada        // o desconto da forma vale antes da entrada
   parcelas      = forma === 'cartao' ? parcelas escolhidas : 1
-  parcela       = parcelas > 1 ? valorFinal / parcelas : null
+  parcela       = parcelas > 1 ? restante / parcelas : null
   parcelasComJurosAPartir =
     forma === 'cartao' && parcelas > parcelasSemJuros ? parcelasSemJuros + 1 : null
 
@@ -369,7 +403,9 @@ Quatro parâmetros, com os valores do design como padrão:
 | `src/utils/quoteFactory.ts` | montagem de itens, detalhes e retrato da clínica |
 | `src/components/quotes/QuoteFormModal.tsx` | formulário gerador |
 | `src/components/quotes/QuoteItemEditor.tsx` | edição de um procedimento do orçamento |
-| `src/components/quotes/QuotePaymentOptionEditor.tsx` | edição de uma forma de pagamento |
+| `src/components/quotes/QuotePaymentOptionEditor.tsx` | edição de uma forma de pagamento (cartão com entrada) |
+| `src/components/common/CampoDecimal.tsx` | campo de número que aceita vírgula e guarda o texto digitado |
+| `src/utils/numeroDigitado.ts` | `lerNumeroBR` / `mostrarNumeroBR` — leitura e escrita de número no jeito brasileiro |
 | `src/components/ConfirmDialog.tsx` | confirmação de ações destrutivas (não é `window.confirm` — ver seção 2) |
 | `src/components/quotes/PatientSearchSelect.tsx` | busca de paciente |
 | `src/components/quotes/ProcedureSearchAdd.tsx` | busca no catálogo para adicionar |

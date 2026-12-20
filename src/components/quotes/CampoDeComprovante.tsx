@@ -111,3 +111,107 @@ export const ComprovanteAnexado: React.FC<{ comprovante: QuoteComprovante }> = (
     <ExternalLink className="w-4 h-4 text-muted shrink-0 mr-2" />
   </a>
 );
+
+// ==========================================
+// LISTA LIVRE DE COMPROVANTES (nota de recibo)
+// ==========================================
+
+/** O arquivo escolhido e ainda não enviado: miniatura (ou ícone de PDF), nome, tamanho e o X. */
+const ArquivoEscolhido: React.FC<{ arquivo: File; onRemover: () => void }> = ({ arquivo, onRemover }) => {
+  const [previa, setPrevia] = useState<string | null>(null);
+  useEffect(() => {
+    if (!arquivo.type.startsWith('image/')) return;
+    const url = URL.createObjectURL(arquivo);
+    setPrevia(url);
+    return () => URL.revokeObjectURL(url);
+  }, [arquivo]);
+  return (
+    <div className="flex items-center gap-3 p-2.5 rounded-xl border border-line bg-surface">
+      {previa ? (
+        <img src={previa} alt="" className="w-12 h-12 object-cover rounded-lg shrink-0" />
+      ) : (
+        <span className="w-12 h-12 rounded-lg bg-surface-2 flex items-center justify-center shrink-0">
+          <FileText className="w-5 h-5 text-brand" />
+        </span>
+      )}
+      <span className="min-w-0 flex-1">
+        <span className="block text-body-lg text-ink truncate">{arquivo.name}</span>
+        <span className="block text-body text-muted">{tamanhoLegivel(arquivo.size)} · enviado ao salvar</span>
+      </span>
+      <button
+        type="button"
+        onClick={onRemover}
+        aria-label={`Remover ${arquivo.name}`}
+        className="w-11 h-11 shrink-0 flex items-center justify-center text-muted hover:text-danger transition-colors"
+      >
+        <X className="w-4 h-4" />
+      </button>
+    </div>
+  );
+};
+
+/**
+ * Os comprovantes de uma nota de recibo, numa lista livre: os já anexados (cada um com "Remover"),
+ * os escolhidos agora (sobem ao salvar) e o botão que acrescenta mais — dá para escolher vários de
+ * uma vez. Pagamento em duas formas costuma ter dois papéis: o print do Pix e o da maquininha.
+ */
+export const ListaDeComprovantes: React.FC<{
+  anexados: QuoteComprovante[];
+  arquivos: File[];
+  onRemoverAnexado: (indice: number) => void;
+  onRemoverArquivo: (indice: number) => void;
+  onAdicionar: (arquivos: File[]) => void;
+  maximo: number;
+}> = ({ anexados, arquivos, onRemoverAnexado, onRemoverArquivo, onAdicionar, maximo }) => {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const total = anexados.length + arquivos.length;
+  return (
+    <div className="flex flex-col gap-2">
+      <input
+        ref={inputRef}
+        type="file"
+        multiple
+        accept={COMPROVANTE_TIPOS_ACEITOS}
+        className="hidden"
+        onChange={(e) => {
+          onAdicionar(Array.from(e.target.files || []));
+          // Zera o campo: escolher o mesmo arquivo de novo, depois de removê-lo, precisa disparar.
+          e.target.value = '';
+        }}
+      />
+
+      {anexados.map((c, i) => (
+        <div key={c.url} className="flex items-center gap-2">
+          <div className="flex-1 min-w-0">
+            <ComprovanteAnexado comprovante={c} />
+          </div>
+          <button
+            type="button"
+            onClick={() => onRemoverAnexado(i)}
+            aria-label={`Remover ${c.nome}`}
+            className="shrink-0 min-h-[52px] px-3 rounded-xl text-body font-semibold text-muted hover:text-danger hover:bg-danger-bg transition-colors"
+          >
+            Remover
+          </button>
+        </div>
+      ))}
+
+      {arquivos.map((a, i) => (
+        <ArquivoEscolhido key={`${a.name}-${a.size}-${i}`} arquivo={a} onRemover={() => onRemoverArquivo(i)} />
+      ))}
+
+      {total < maximo ? (
+        <button
+          type="button"
+          onClick={() => inputRef.current?.click()}
+          className="w-full min-h-[52px] px-4 rounded-xl border border-dashed border-brand/50 text-brand-hover hover:bg-brand/5 transition-colors flex items-center justify-center gap-2 text-body-lg font-medium"
+        >
+          <Paperclip className="w-4 h-4" />
+          {total === 0 ? 'Anexar comprovante (foto ou PDF)' : 'Anexar outro comprovante'}
+        </button>
+      ) : (
+        <p className="px-1 text-[13px] text-ink-soft">Até {maximo} comprovantes por recibo.</p>
+      )}
+    </div>
+  );
+};

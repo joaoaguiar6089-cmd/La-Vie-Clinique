@@ -10,6 +10,7 @@ import {
   valoresPorUnidadeDaCaixa,
 } from '../../utils/estoque';
 import { saveProdutoDeEstoque } from '../../services/databaseService';
+import { lerNumeroBR, mostrarNumeroBR } from '../../utils/numeroDigitado';
 import { SidePanel } from '../common/SidePanel';
 import { CampoComSugestoes } from '../common/CampoComLista';
 import {
@@ -35,9 +36,14 @@ interface ProdutoFormPanelProps {
   tipoInicial?: string;
 }
 
-/** Campo numérico guardado como texto, para não travar em "0" enquanto se apaga. */
-const paraCampo = (valor?: number): string =>
-  valor === undefined || valor === null || valor === 0 ? '' : String(valor);
+/**
+ * Campo numérico guardado como texto, para não travar em "0" enquanto se apaga — escrito com
+ * vírgula ("12,5", "0,0035"), que é como se digita aqui e como `numeroValido` lê sem ambiguidade.
+ */
+const paraCampo = (valor?: number): string => mostrarNumeroBR(valor, 4);
+
+/** Valor em reais digitado: "1.200" sem vírgula é mil e duzentos, como se escreve no dia a dia. */
+const reaisDoCampo = (texto: string): number => numeroValido(lerNumeroBR(texto, { dinheiro: true }));
 
 /**
  * Cadastro de um produto do estoque.
@@ -101,16 +107,16 @@ export const ProdutoFormPanel: React.FC<ProdutoFormPanelProps> = ({
   const nomeDaUnidade = unidade.trim() || 'unidade';
   const caixa: CaixaDoProduto = {
     unidades: numeroValido(unidadesNaCaixa),
-    custo: numeroValido(custoDaCaixa),
-    valorCliente: numeroValido(valorClienteDaCaixa),
+    custo: reaisDoCampo(custoDaCaixa),
+    valorCliente: reaisDoCampo(valorClienteDaCaixa),
   };
   const daCaixa = valoresPorUnidadeDaCaixa(caixa);
   /** O que vai ser gravado por unidade — digitado, ou dividido da caixa. */
   const porUnidade = porCaixa
     ? daCaixa
-    : { custoUnitario: numeroValido(custo), valorCliente: numeroValido(valorCliente) };
+    : { custoUnitario: reaisDoCampo(custo), valorCliente: reaisDoCampo(valorCliente) };
   const margem = margemUnitaria(porUnidade);
-  const precoCalculado = precoPorUnidade(numeroValido(precoEmbalagem), numeroValido(unidadesEmbalagem));
+  const precoCalculado = precoPorUnidade(reaisDoCampo(precoEmbalagem), numeroValido(unidadesEmbalagem));
 
   const alternarCaixa = (marcada: boolean) => {
     // Desmarcar leva a divisão para os campos por unidade: o produto continua valendo o mesmo
@@ -331,10 +337,9 @@ export const ProdutoFormPanel: React.FC<ProdutoFormPanelProps> = ({
             <CampoTinta rotulo={`Quantidade na caixa (${nomeDaUnidade})`} htmlFor="produto-caixa-unidades">
               <input
                 id="produto-caixa-unidades"
-                type="number"
-                min="0"
-                step="0.01"
+                type="text"
                 inputMode="decimal"
+                autoComplete="off"
                 value={unidadesNaCaixa}
                 onChange={(e) => setUnidadesNaCaixa(e.target.value)}
                 placeholder="Ex: 5"
@@ -354,10 +359,9 @@ export const ProdutoFormPanel: React.FC<ProdutoFormPanelProps> = ({
               >
                 <input
                   id="produto-caixa-custo"
-                  type="number"
-                  min="0"
-                  step="0.01"
+                  type="text"
                   inputMode="decimal"
+                  autoComplete="off"
                   value={custoDaCaixa}
                   onChange={(e) => setCustoDaCaixa(e.target.value)}
                   placeholder="0,00"
@@ -376,10 +380,9 @@ export const ProdutoFormPanel: React.FC<ProdutoFormPanelProps> = ({
               >
                 <input
                   id="produto-caixa-cliente"
-                  type="number"
-                  min="0"
-                  step="0.01"
+                  type="text"
                   inputMode="decimal"
+                  autoComplete="off"
                   value={valorClienteDaCaixa}
                   onChange={(e) => setValorClienteDaCaixa(e.target.value)}
                   placeholder="0,00"
@@ -394,10 +397,9 @@ export const ProdutoFormPanel: React.FC<ProdutoFormPanelProps> = ({
               <CampoTinta rotulo={`Comprado · por ${nomeDaUnidade}`} htmlFor="produto-custo" prefixo={prefixoReais}>
                 <input
                   id="produto-custo"
-                  type="number"
-                  min="0"
-                  step="0.0001"
+                  type="text"
                   inputMode="decimal"
+                  autoComplete="off"
                   value={custo}
                   onChange={(e) => setCusto(e.target.value)}
                   placeholder="0,00"
@@ -411,10 +413,9 @@ export const ProdutoFormPanel: React.FC<ProdutoFormPanelProps> = ({
               >
                 <input
                   id="produto-cliente"
-                  type="number"
-                  min="0"
-                  step="0.0001"
+                  type="text"
                   inputMode="decimal"
+                  autoComplete="off"
                   value={valorCliente}
                   onChange={(e) => setValorCliente(e.target.value)}
                   placeholder="0,00"
@@ -442,10 +443,9 @@ export const ProdutoFormPanel: React.FC<ProdutoFormPanelProps> = ({
               <CampoTinta rotulo="Preço da embalagem" htmlFor="produto-preco-embalagem" prefixo={prefixoReais}>
                 <input
                   id="produto-preco-embalagem"
-                  type="number"
-                  min="0"
-                  step="0.01"
+                  type="text"
                   inputMode="decimal"
+                  autoComplete="off"
                   value={precoEmbalagem}
                   onChange={(e) => setPrecoEmbalagem(e.target.value)}
                   className={`${INPUT_TINTA} tabular-nums`}
@@ -454,10 +454,9 @@ export const ProdutoFormPanel: React.FC<ProdutoFormPanelProps> = ({
               <CampoTinta rotulo={`${unidade.trim() || 'Unidades'} na embalagem`} htmlFor="produto-unidades-embalagem">
                 <input
                   id="produto-unidades-embalagem"
-                  type="number"
-                  min="0"
-                  step="0.01"
+                  type="text"
                   inputMode="decimal"
+                  autoComplete="off"
                   value={unidadesEmbalagem}
                   onChange={(e) => setUnidadesEmbalagem(e.target.value)}
                   className={`${INPUT_TINTA} tabular-nums`}
@@ -474,7 +473,7 @@ export const ProdutoFormPanel: React.FC<ProdutoFormPanelProps> = ({
                 type="button"
                 disabled={precoCalculado <= 0}
                 onClick={() => {
-                  setCusto(String(precoCalculado));
+                  setCusto(paraCampo(precoCalculado));
                   setCalculadoraAberta(false);
                 }}
                 className="h-10 px-4 rounded-full bg-ink text-white text-[14px] font-semibold disabled:opacity-40"

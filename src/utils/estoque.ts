@@ -11,6 +11,7 @@ import {
 } from '../types';
 import { itemQuantidade, itemSessoes } from './quoteCalc';
 import { procedimentoDoAtendimento } from './evaluations';
+import { lerNumeroBR } from './numeroDigitado';
 
 /**
  * As contas do estoque: custo de uma linha, totais, e o consumo padrão de um procedimento
@@ -57,10 +58,24 @@ export const linhasParaGravar = (linhas: LinhaDeMaterial[]): MaterialUsado[] =>
 export const arredondar = (valor: number): number =>
   Math.round(((Number.isFinite(valor) ? valor : 0) + Number.EPSILON) * 100) / 100;
 
-/** Número vindo de campo ou de documento antigo: qualquer coisa inválida vira zero. */
+/**
+ * Número vindo de campo ou de documento antigo: qualquer coisa inválida (ou negativa) vira zero.
+ * Texto é lido do jeito brasileiro — "3.250,00", "54,17" — por `lerNumeroBR`.
+ */
 export const numeroValido = (valor: unknown): number => {
-  const n = typeof valor === 'number' ? valor : Number(String(valor ?? '').replace(',', '.'));
+  const n = typeof valor === 'number' ? valor : lerNumeroBR(valor);
   return Number.isFinite(n) && n > 0 ? n : 0;
+};
+
+/**
+ * A calculadora inversa da linha: o total digitado ("60 ml por R$ 3.250") vira o preço de uma
+ * unidade. Sem arredondar — a linha é que arredonda para centavos (`valorClienteDaLinha`), e
+ * 60 × (3250 ÷ 60) volta a dar exatamente R$ 3.250,00. Arredondado em quatro casas, 7 × 464,2857
+ * daria R$ 3.249,9999 e a soma podia escorregar um centavo. Sem quantidade, não há o que dividir.
+ */
+export const unitarioPeloTotal = (total: unknown, quantidade: unknown): number => {
+  const q = numeroValido(quantidade);
+  return q > 0 ? numeroValido(total) / q : 0;
 };
 
 export const custoDaLinha = (m: Pick<MaterialUsado, 'quantidade' | 'custoUnitario'>): number =>

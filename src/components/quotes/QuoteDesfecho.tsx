@@ -22,7 +22,7 @@ import {
   statusAntesDoDesfecho,
 } from '../../utils/quoteCalc';
 import { dataCurta } from '../documentos/estiloA4';
-import { rotuloCurtoDoPagamento } from '../../utils/recibos';
+import { comprovantesDoRecibo, rotuloCurtoDoPagamento } from '../../utils/recibos';
 import {
   anexarComprovanteAoQuote,
   desfazerDesfechoDoQuote,
@@ -312,7 +312,11 @@ export const FolhaDePagamento: React.FC<FolhaDePagamentoProps> = ({ quote, onFec
                   </span>
                   <span className="block text-body text-muted tabular-nums truncate">
                     {rotuloCurtoDoPagamento(r)} · pago em {dataCurta(r.dataPagamento)}
-                    {r.comprovante ? ' · com comprovante' : ''}
+                    {comprovantesDoRecibo(r).length > 1
+                      ? ` · ${comprovantesDoRecibo(r).length} comprovantes`
+                      : comprovantesDoRecibo(r).length === 1
+                        ? ' · com comprovante'
+                        : ''}
                   </span>
                 </span>
                 <ChevronRight className="w-4 h-4 text-muted shrink-0 mr-1" />

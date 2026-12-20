@@ -363,7 +363,10 @@ export const useOrcamentoEmEdicao = ({
 
   const pagamento = useMemo(
     () => ({
-      opcoes: opcoesPagamento,
+      // "Com entrada" ligado e o campo vazio não grava entrada nenhuma
+      opcoes: opcoesPagamento.map((o) =>
+        o.entrada !== undefined && !(o.entrada > 0) ? { ...o, entrada: undefined, formaDaEntrada: undefined } : o
+      ),
       negociacao: negociacao.trim() || undefined,
       parcelamento: parcelamento
         ? {

@@ -2,16 +2,21 @@ import React from 'react';
 import { Trash2 } from 'lucide-react';
 import { PaymentMethod, QuotePaymentOption } from '../../types';
 import { formatBRL } from '../../utils/formatters';
-import { NOME_FORMA_PAGAMENTO } from '../../utils/quoteCalc';
+import { ENTRADA_NA_FORMA, NOME_FORMA_PAGAMENTO } from '../../utils/quoteCalc';
 import { CampoTinta, INPUT_TINTA, PilulasDeEscolha } from '../common/Tinta';
-import { OpcaoLigavel } from './PecasDoOrcamento';
+import { OpcaoLigavel, PrefixoReais } from './PecasDoOrcamento';
 import { ListaSuspensa } from '../common/ListaSuspensa';
+import { CampoDecimal } from '../common/CampoDecimal';
 
 interface QuotePaymentOptionEditorProps {
   opcao: QuotePaymentOption;
   /** Valor desta opção já calculado (totalBruto com o desconto dela aplicado). */
   valorFinal: number;
   parcela: number | null;
+  /** A entrada do cartão já calculada (nunca passa do valor da forma); 0 sem entrada. */
+  entrada: number;
+  /** O que fica no cartão depois da entrada. */
+  restante: number;
   podeRemover: boolean;
   principal: boolean;
   onChange: (opcao: QuotePaymentOption) => void;
@@ -22,6 +27,8 @@ export const QuotePaymentOptionEditor: React.FC<QuotePaymentOptionEditorProps> =
   opcao,
   valorFinal,
   parcela,
+  entrada,
+  restante,
   podeRemover,
   principal,
   onChange,
@@ -32,6 +39,9 @@ export const QuotePaymentOptionEditor: React.FC<QuotePaymentOptionEditorProps> =
   const parcelas = opcao.parcelas ?? 1;
   const semJuros = opcao.parcelasSemJuros ?? 12;
   const temParcelaComJuros = ehCartao && parcelas > semJuros;
+  /** "Com entrada" ligado — o campo pode estar vazio enquanto se digita. */
+  const comEntrada = ehCartao && opcao.entrada !== undefined;
+  const entradaCobreTudo = comEntrada && entrada > 0 && restante <= 0;
 
   return (
     <div className="rounded-[20px] bg-card border border-ink/10 p-4 sm:p-5 flex flex-col gap-4">
@@ -70,6 +80,9 @@ export const QuotePaymentOptionEditor: React.FC<QuotePaymentOptionEditorProps> =
             forma,
             parcelas: forma === 'cartao' ? opcao.parcelas || 1 : undefined,
             parcelasSemJuros: forma === 'cartao' ? opcao.parcelasSemJuros || 12 : undefined,
+            // A entrada é do cartão: Pix e dinheiro já são à vista
+            entrada: forma === 'cartao' ? opcao.entrada : undefined,
+            formaDaEntrada: forma === 'cartao' ? opcao.formaDaEntrada : undefined,
           });
         }}
       />
@@ -104,6 +117,56 @@ export const QuotePaymentOptionEditor: React.FC<QuotePaymentOptionEditorProps> =
         </div>
       )}
 
+      {/* Cartão com entrada: uma parte antes, por Pix ou dinheiro, e o restante no cartão. Só para
+          constar no documento — quem acompanha pagamento a pagamento é o parcelado sem cartão. */}
+      {ehCartao && (
+        <div className="flex flex-col gap-2.5">
+          <div>
+            <OpcaoLigavel
+              ligada={comEntrada}
+              onMudar={(ligada) =>
+                patch(
+                  ligada
+                    ? { entrada: opcao.entrada ?? 0, formaDaEntrada: opcao.formaDaEntrada || 'pix' }
+                    : { entrada: undefined, formaDaEntrada: undefined }
+                )
+              }
+            >
+              Com entrada
+            </OpcaoLigavel>
+          </div>
+          {comEntrada && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <CampoTinta
+                rotulo="Entrada"
+                htmlFor={`pagamento-entrada-${opcao.id}`}
+                prefixo={<PrefixoReais />}
+                erro={entradaCobreTudo ? 'A entrada cobre o valor todo — não sobra nada para o cartão.' : undefined}
+              >
+                <CampoDecimal
+                  id={`pagamento-entrada-${opcao.id}`}
+                  dinheiro
+                  valor={opcao.entrada}
+                  onMudar={(n) => patch({ entrada: n > 0 ? n : 0 })}
+                  placeholder="0,00"
+                  className={`${INPUT_TINTA} tabular-nums`}
+                />
+              </CampoTinta>
+              <PilulasDeEscolha
+                rotulo="Forma da entrada"
+                compacta
+                opcoes={[
+                  { id: 'pix' as const, rotulo: 'Entrada no Pix' },
+                  { id: 'dinheiro' as const, rotulo: 'Em dinheiro' },
+                ]}
+                valor={opcao.formaDaEntrada || 'pix'}
+                onMudar={(f) => f && patch({ formaDaEntrada: f })}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-2.5">
         <OpcaoLigavel
           ligada={opcao.temDesconto}
@@ -120,15 +183,10 @@ export const QuotePaymentOptionEditor: React.FC<QuotePaymentOptionEditorProps> =
             sufixo={<span className="text-[16px] font-semibold text-ink-soft">%</span>}
             className="w-32"
           >
-            <input
+            <CampoDecimal
               id={`pagamento-desconto-${opcao.id}`}
-              type="number"
-              min="0"
-              max="100"
-              step="0.5"
-              inputMode="decimal"
-              value={opcao.descontoPercentual ?? ''}
-              onChange={(e) => patch({ descontoPercentual: Number(e.target.value) || 0 })}
+              valor={opcao.descontoPercentual}
+              onMudar={(n) => patch({ descontoPercentual: Math.min(100, Math.max(0, n)) })}
               placeholder="0"
               className={`${INPUT_TINTA} tabular-nums`}
             />
@@ -141,9 +199,17 @@ export const QuotePaymentOptionEditor: React.FC<QuotePaymentOptionEditorProps> =
         <span className="text-[14px] font-semibold text-ink-soft">
           {NOME_FORMA_PAGAMENTO[opcao.forma]}
           {ehCartao && parcelas > 1 ? ` em ${parcelas}×` : ''}
+          {entrada > 0 ? ` · entrada ${ENTRADA_NA_FORMA[opcao.formaDaEntrada || 'pix']}` : ''}
         </span>
-        <span className="text-[19px] font-bold text-ink tabular-nums">
-          {parcela !== null ? `${parcelas} × ${formatBRL(parcela)}` : formatBRL(valorFinal)}
+        <span className="text-[19px] font-bold text-ink tabular-nums text-right">
+          {/* Com entrada, a linha só quebra depois do "+": a parcela fica inteira */}
+          {entrada > 0 && <span className="whitespace-nowrap">{formatBRL(entrada)} +</span>}
+          {entrada > 0 && ' '}
+          <span className="whitespace-nowrap">
+            {parcela !== null
+              ? `${parcelas} × ${formatBRL(parcela)}`
+              : formatBRL(entrada > 0 ? restante : valorFinal)}
+          </span>
         </span>
       </div>
     </div>

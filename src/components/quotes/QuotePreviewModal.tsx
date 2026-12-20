@@ -4,10 +4,11 @@ import { ClinicProfile, MapaDeAreasPublico, Quote } from '../../types';
 import { exportElementAsPDF } from '../../utils/exportHelpers';
 import { montarSnapshotClinica, SNAPSHOT_CLINICA_PADRAO } from '../../utils/quoteFactory';
 import { QuotePrintable } from './QuotePrintable';
-import { useComprovantesDosRecibos, usePaginasDoComprovante } from './usePaginasDoComprovante';
+import { PaginaDoComprovante, useComprovantesDosRecibos, usePaginasDoComprovante } from './usePaginasDoComprovante';
 import { useRecibos } from '../recibos/RecibosContext';
 import { PaginasDoRecibo, paginasDoRecibo } from '../recibos/ReciboPrintable';
 import { Recibo } from '../../types';
+import { comprovantesDoRecibo } from '../../utils/recibos';
 
 interface QuotePreviewModalProps {
   quote: Quote | null;
@@ -61,18 +62,24 @@ export const QuotePreviewModal: React.FC<QuotePreviewModalProps> = ({
     () => (quoteId && recibosCtx ? recibosCtx.doOrcamento(quoteId) : []),
     [quoteId, recibosCtx]
   );
+  // Um recibo pode ter vários comprovantes: a chave é "<recibo>:<posição na lista>"
   const comprovantesDosRecibos = useComprovantesDosRecibos(
-    recibos.map((r) => ({ chave: r.id, comprovante: r.comprovante }))
+    recibos.flatMap((r) => comprovantesDoRecibo(r).map((c, n) => ({ chave: `${r.id}:${n}`, comprovante: c })))
   );
-  const folhasDoRecibo = (r: Recibo) => {
-    const estado = comprovantesDosRecibos.porChave[r.id];
-    return estado?.estado === 'pronto' ? estado.paginas : [];
-  };
-  const paginasDosRecibos = recibos.reduce((n, r) => n + paginasDoRecibo(folhasDoRecibo(r).length), 0);
+  const estadosDoRecibo = (r: Recibo) =>
+    comprovantesDoRecibo(r).map((_, n) => comprovantesDosRecibos.porChave[`${r.id}:${n}`]);
+  /** As folhas de cada comprovante já carregado do recibo, na ordem da lista. */
+  const folhasDoRecibo = (r: Recibo): PaginaDoComprovante[][] =>
+    estadosDoRecibo(r).flatMap((estado) =>
+      estado?.estado === 'pronto' && estado.paginas.length > 0 ? [estado.paginas] : []
+    );
+  const paginasDeUmRecibo = (r: Recibo) =>
+    paginasDoRecibo(folhasDoRecibo(r).reduce((n, folhas) => n + folhas.length, 0));
+  const paginasDosRecibos = recibos.reduce((n, r) => n + paginasDeUmRecibo(r), 0);
   /** Páginas do orçamento em si — os recibos começam a numerar depois delas. */
   const [paginasDoOrcamento, setPaginasDoOrcamento] = useState(0);
   useEffect(() => setPaginasDoOrcamento(0), [quoteId]);
-  const recibosComErro = recibos.filter((r) => comprovantesDosRecibos.porChave[r.id]?.estado === 'erro');
+  const recibosComErro = recibos.filter((r) => estadosDoRecibo(r).some((e) => e?.estado === 'erro'));
 
   /**
    * Orçamentos antigos não têm o retrato da clínica: cai no perfil atual. Memorizado porque um
@@ -188,7 +195,7 @@ export const QuotePreviewModal: React.FC<QuotePreviewModalProps> = ({
         <div className="px-6 py-3 bg-amber-50 border-b border-amber-200 text-xs text-amber-800 flex items-center gap-2 shrink-0">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>
-            O comprovante do recibo {recibosComErro.map((r) => `Nº ${r.numero}`).join(', ')} não entrou no
+            Um comprovante do recibo {recibosComErro.map((r) => `Nº ${r.numero}`).join(', ')} não entrou no
             PDF — o arquivo não pôde ser carregado. O recibo entra sem ele.
           </span>
         </div>
@@ -222,12 +229,12 @@ export const QuotePreviewModal: React.FC<QuotePreviewModalProps> = ({
               recibos.map((r, i) => {
                 const antes = recibos
                   .slice(0, i)
-                  .reduce((n, anterior) => n + paginasDoRecibo(folhasDoRecibo(anterior).length), 0);
+                  .reduce((n, anterior) => n + paginasDeUmRecibo(anterior), 0);
                 return (
                   <PaginasDoRecibo
                     key={r.id}
                     recibo={r}
-                    folhasDoComprovante={folhasDoRecibo(r)}
+                    comprovantes={folhasDoRecibo(r)}
                     numeroInicial={paginasDoOrcamento + antes + 1}
                     totalDePaginas={paginasDoOrcamento + paginasDosRecibos}
                   />

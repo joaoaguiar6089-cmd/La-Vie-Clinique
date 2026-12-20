@@ -264,6 +264,17 @@ function planilhas(dados: Record<string, Documento[]>): ArquivoDoZip[] {
     });
   }
   const recibos = dados.receipts || [];
+  /** Pago em mais de uma forma: todas na mesma célula ("pix 1000 + credito 5x 2250"). */
+  const formaDoRecibo = (r: Documento): string => {
+    const partes = Array.isArray(r.pagamentos) ? (r.pagamentos as Documento[]) : [];
+    if (partes.length < 2) return s(r, 'forma');
+    return partes
+      .map((p) => {
+        const parcelas = typeof p.parcelas === 'number' && p.parcelas > 1 ? ` ${p.parcelas}x` : '';
+        return `${s(p, 'forma')}${parcelas} ${typeof p.valor === 'number' ? p.valor : ''}`.trim();
+      })
+      .join(' + ');
+  };
   if (recibos.length) {
     saida.push({
       caminho: 'planilhas/recibos.csv',
@@ -275,7 +286,7 @@ function planilhas(dados: Record<string, Documento[]>): ArquivoDoZip[] {
           s(r, 'pacienteNome'),
           s(r, 'pacienteCpf') ? formatCpf(s(r, 'pacienteCpf')) : '',
           typeof r.valor === 'number' ? r.valor : '',
-          s(r, 'forma'),
+          formaDoRecibo(r),
           typeof r.parcelas === 'number' ? r.parcelas : '',
           s(r, 'quoteNumero'),
         ])

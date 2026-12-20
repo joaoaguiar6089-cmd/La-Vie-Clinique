@@ -2,7 +2,7 @@ import React from 'react';
 import { Eye, FileText, Paperclip, Pencil, Trash2 } from 'lucide-react';
 import { Recibo } from '../../types';
 import { formatBRL } from '../../utils/formatters';
-import { resumoDosItens, rotuloCurtoDoPagamento } from '../../utils/recibos';
+import { comprovantesDoRecibo, resumoDosItens, rotuloCurtoDoPagamento } from '../../utils/recibos';
 import { AcaoDoMenu, MenuDeAcoes, Selo } from '../common/Tinta';
 import { useRecibos } from './RecibosContext';
 
@@ -50,7 +50,7 @@ export const CartaoDeRecibo: React.FC<{
         </p>
         <Selo className="bg-ok-bg text-ok">
           {rotuloCurtoDoPagamento(recibo)}
-          {recibo.comprovante && <Paperclip className="w-3 h-3" aria-label="com comprovante" />}
+          {comprovantesDoRecibo(recibo).length > 0 && <Paperclip className="w-3 h-3" aria-label="com comprovante" />}
         </Selo>
       </div>
 
