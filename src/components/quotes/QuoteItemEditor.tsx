@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Trash2, ChevronUp, ChevronDown, RotateCcw } from 'lucide-react';
 import { Procedure, ProdutoDeEstoque, Professional, QuoteItem } from '../../types';
 import { formatBRL } from '../../utils/formatters';
@@ -14,7 +14,6 @@ import { ajustarItemDoProduto } from '../../utils/quoteFactory';
 import {
   LinhaDeMaterial,
   arredondar,
-  numeroValido,
   rotuloDaEmbalagem,
   totaisDosMateriais,
 } from '../../utils/estoque';
@@ -23,6 +22,7 @@ import { CampoTinta, INPUT_TINTA } from '../common/Tinta';
 import { OpcaoLigavel, PrefixoReais } from './PecasDoOrcamento';
 import { ListaSuspensa } from '../common/ListaSuspensa';
 import { EscolhaDoFoco } from '../common/EscolhaDoFoco';
+import { CampoDecimal } from '../common/CampoDecimal';
 import { focosDe } from '../../utils/procedimentoAvaliacao';
 
 interface QuoteItemEditorProps {
@@ -71,21 +71,10 @@ export const QuoteItemEditor: React.FC<QuoteItemEditorProps> = ({
   mostrarCustos,
   procedimento,
 }) => {
-  const [valorTabelaStr, setValorTabelaStr] = useState(numeroDigitado(item.valorTabela));
-  const [valorDescontoStr, setValorDescontoStr] = useState(numeroDigitado(item.valorComDesconto));
   // O item já pode nascer com o número do cadastro (10 sessões de laser) e a profissional só ajusta.
   // Guardar o texto, e não forçar `>= 2` a cada tecla, é o que deixa apagar o "10" para digitar "12".
+  // Os campos de valor (`CampoDecimal`) guardam o texto sozinhos e aceitam vírgula.
   const [sessoesStr, setSessoesStr] = useState(numeroDigitado(item.sessoes));
-  // Item de produto: quantidade e valor de uma unidade; o total da linha sai dos dois.
-  const [quantidadeStr, setQuantidadeStr] = useState(numeroDigitado(item.quantidade));
-  const [unitarioStr, setUnitarioStr] = useState(numeroDigitado(itemValorUnitario(item)));
-
-  // O campo guarda o texto digitado, e não acompanha o valor sozinho: ao desligar o consumo, o
-  // valor volta ao do catálogo, e o campo precisa mostrar esse — não o que foi digitado antes.
-  useEffect(() => {
-    if (!item.calculadoPorConsumo) setValorTabelaStr(numeroDigitado(item.valorTabela));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item.calculadoPorConsumo]);
 
   const produto = itemEhProduto(item);
   /** "(5 por embalagem)", lido do cadastro do estoque — só para quem monta o orçamento. */
@@ -99,8 +88,8 @@ export const QuoteItemEditor: React.FC<QuoteItemEditorProps> = ({
   const percentual = itemDescontoPercentual(item);
   const descontoInvalido =
     item.temDesconto &&
-    valorDescontoStr.trim() !== '' &&
-    (Number(valorDescontoStr) >= item.valorTabela || Number(valorDescontoStr) < 0);
+    typeof item.valorComDesconto === 'number' &&
+    (item.valorComDesconto >= item.valorTabela || item.valorComDesconto < 0);
 
   const patch = (changes: Partial<QuoteItem>) => onChange({ ...item, ...changes });
 
@@ -177,24 +166,20 @@ export const QuoteItemEditor: React.FC<QuoteItemEditorProps> = ({
             onMudar={(focos) => patch({ focos: focos.length > 0 ? focos : undefined, foco: undefined })}
           />
         )}
-        {/* Produto: quantidade × valor de uma unidade. Sem profissional — ninguém "realiza" um produto. */}
+        {/* Produto: quantidade × valor de uma unidade = total da linha. Os três se digitam: o total
+            refaz o valor da unidade (60 ml por R$ 3.250,00, sem adivinhar o preço do ml). Sem
+            profissional — ninguém "realiza" um produto. */}
         {produto ? (
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             <div>
               <CampoTinta rotulo={`Quantidade (${item.unidade || 'un'})`} htmlFor={`item-qtd-${item.id}`}>
-                <input
+                <CampoDecimal
                   id={`item-qtd-${item.id}`}
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  inputMode="decimal"
-                  value={quantidadeStr}
-                  onChange={(e) => {
-                    setQuantidadeStr(e.target.value);
-                    const n = numeroValido(e.target.value);
+                  casas={3}
+                  valor={itemQuantidade(item)}
+                  onMudar={(n) => {
                     if (n > 0) onChange(ajustarItemDoProduto(item, { quantidade: n }));
                   }}
-                  onBlur={() => setQuantidadeStr(numeroDigitado(itemQuantidade(item)))}
                   className={`${INPUT_TINTA} tabular-nums`}
                 />
               </CampoTinta>
@@ -205,17 +190,27 @@ export const QuoteItemEditor: React.FC<QuoteItemEditorProps> = ({
               htmlFor={`item-unitario-${item.id}`}
               prefixo={<PrefixoReais />}
             >
-              <input
+              <CampoDecimal
                 id={`item-unitario-${item.id}`}
-                type="number"
-                min="0"
-                step="0.01"
-                inputMode="decimal"
-                value={unitarioStr}
-                onChange={(e) => {
-                  setUnitarioStr(e.target.value);
-                  onChange(ajustarItemDoProduto(item, { valorUnitario: numeroValido(e.target.value) }));
-                }}
+                dinheiro
+                casas={4}
+                valor={itemValorUnitario(item)}
+                onMudar={(n) => onChange(ajustarItemDoProduto(item, { valorUnitario: n > 0 ? n : 0 }))}
+                className={`${INPUT_TINTA} tabular-nums`}
+              />
+            </CampoTinta>
+            <CampoTinta
+              rotulo="Total da linha"
+              htmlFor={`item-total-${item.id}`}
+              prefixo={<PrefixoReais />}
+              className="col-span-2 sm:col-span-1"
+            >
+              <CampoDecimal
+                id={`item-total-${item.id}`}
+                dinheiro
+                valor={item.valorTabela}
+                onMudar={(n) => onChange(ajustarItemDoProduto(item, { total: n > 0 ? n : 0 }))}
+                title="Digite o total e o valor por unidade é calculado sozinho"
                 className={`${INPUT_TINTA} tabular-nums`}
               />
             </CampoTinta>
@@ -247,17 +242,11 @@ export const QuoteItemEditor: React.FC<QuoteItemEditorProps> = ({
               </div>
             ) : (
               <CampoTinta rotulo="Valor de tabela" htmlFor={`item-valor-${item.id}`} prefixo={<PrefixoReais />}>
-                <input
+                <CampoDecimal
                   id={`item-valor-${item.id}`}
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  inputMode="decimal"
-                  value={valorTabelaStr}
-                  onChange={(e) => {
-                    setValorTabelaStr(e.target.value);
-                    patch({ valorTabela: e.target.value === '' ? 0 : Number(e.target.value) });
-                  }}
+                  dinheiro
+                  valor={item.valorTabela}
+                  onMudar={(n) => patch({ valorTabela: n > 0 ? n : 0 })}
                   className={`${INPUT_TINTA} tabular-nums`}
                 />
               </CampoTinta>
@@ -305,19 +294,11 @@ export const QuoteItemEditor: React.FC<QuoteItemEditorProps> = ({
                   prefixo={<PrefixoReais />}
                   erro={descontoInvalido ? 'Precisa ser menor que o valor de tabela — o desconto não será aplicado.' : undefined}
                 >
-                  <input
+                  <CampoDecimal
                     id={`item-desconto-${item.id}`}
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    inputMode="decimal"
-                    value={valorDescontoStr}
-                    onChange={(e) => {
-                      setValorDescontoStr(e.target.value);
-                      patch({
-                        valorComDesconto: e.target.value === '' ? undefined : Number(e.target.value),
-                      });
-                    }}
+                    dinheiro
+                    valor={item.valorComDesconto}
+                    onMudar={(n, vazio) => patch({ valorComDesconto: vazio ? undefined : n })}
                     placeholder="0,00"
                     className={`${INPUT_TINTA} tabular-nums`}
                   />

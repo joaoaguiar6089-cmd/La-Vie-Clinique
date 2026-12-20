@@ -1,5 +1,5 @@
 import React from 'react';
-import { Trash2 } from 'lucide-react';
+import { Pencil, Trash2 } from 'lucide-react';
 import { LoteDeEstoque, ProdutoDeEstoque } from '../../types';
 import { formatBRL } from '../../utils/formatters';
 import {
@@ -10,9 +10,11 @@ import {
   numeroValido,
   produtosAtivos,
   totaisDosMateriais,
+  unitarioPeloTotal,
   valorClienteDaLinha,
   quantidadeComUnidade,
 } from '../../utils/estoque';
+import { CampoDecimal } from '../common/CampoDecimal';
 import { ordemDeSaida, rotuloDaSaida, validadeCurta } from '../../utils/lotes';
 import { ListaSuspensa, OpcaoDaLista } from '../common/ListaSuspensa';
 
@@ -78,6 +80,43 @@ export const opcaoDoProduto = (p: ProdutoDeEstoque): OpcaoDaLista => ({
   grupo: p.tipo?.trim() || 'Sem tipo',
 });
 
+/**
+ * O total de uma linha, na cor dele, que também se digita: quem vendeu 60 ml por R$ 3.250,00
+ * escreve o total, e o preço por ml sai da divisão. Sem quantidade não há o que dividir — o campo
+ * fica travado, pedindo a quantidade primeiro.
+ */
+const TotalDaLinha: React.FC<{
+  id: string;
+  rotulo: string;
+  cor: string;
+  valor: number;
+  semQuantidade: boolean;
+  onMudar: (total: number) => void;
+}> = ({ id, rotulo, cor, valor, semQuantidade, onMudar }) => (
+  <label
+    htmlFor={id}
+    className={`block rounded-xl px-3 py-2 cursor-text transition-shadow focus-within:ring-2 focus-within:ring-ink ${cor}`}
+  >
+    <span className="flex items-center justify-between gap-2 text-[12px] font-semibold">
+      <span className="truncate">{rotulo}</span>
+      <Pencil aria-hidden className="w-3.5 h-3.5 shrink-0 opacity-60" />
+    </span>
+    <span className="flex items-baseline gap-1">
+      <span className="text-[15px] font-bold">R$</span>
+      <CampoDecimal
+        id={id}
+        dinheiro
+        valor={valor}
+        onMudar={(n) => onMudar(n)}
+        disabled={semQuantidade}
+        placeholder={semQuantidade ? 'informe a quantidade' : '0,00'}
+        title="Digite o total e o valor por unidade é calculado sozinho"
+        className="w-full min-w-0 bg-transparent border-0 p-0 text-[17px] font-bold tabular-nums placeholder:text-[13px] placeholder:font-semibold placeholder:opacity-70 focus:outline-none disabled:cursor-not-allowed"
+      />
+    </span>
+  </label>
+);
+
 const OUTRO = '__outro__';
 
 /**
@@ -125,6 +164,17 @@ export const EditorDeMateriais: React.FC<EditorDeMateriaisProps> = ({
     const produto = produtos.find((p) => p.id === produtoId);
     if (!produto) return;
     trocar(indice, linhaDoProduto(produto, itens[indice].quantidade));
+  };
+
+  /**
+   * A calculadora inversa: o total digitado ("60 ml por R$ 3.250,00") refaz o preço de uma unidade,
+   * para ninguém precisar adivinhar quanto vale o ml ou o frasco. A quantidade fica; mudar a
+   * quantidade depois mantém o preço por unidade e refaz o total, como sempre.
+   */
+  const mudarTotal = (indice: number, campo: 'custoUnitario' | 'valorCliente', total: number) => {
+    const quantidade = numeroValido(itens[indice].quantidade);
+    if (!quantidade) return;
+    trocar(indice, { [campo]: unitarioPeloTotal(total, quantidade) });
   };
 
   return (
@@ -207,14 +257,11 @@ export const EditorDeMateriais: React.FC<EditorDeMateriaisProps> = ({
                   <span className={mostrarValores && mostrarCusto ? 'sm:hidden' : 'hidden'}>Qtd.</span>
                   <span className={mostrarValores && mostrarCusto ? 'hidden sm:inline' : ''}>Quantidade</span> ({m.unidade || 'un'})
                 </label>
-                <input
+                <CampoDecimal
                   id={`${id}-qtd`}
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  inputMode="decimal"
-                  value={Number.isFinite(m.quantidade) && m.quantidade !== 0 ? m.quantidade : ''}
-                  onChange={(e) => trocar(i, { quantidade: numeroValido(e.target.value) })}
+                  casas={3}
+                  valor={numeroValido(m.quantidade)}
+                  onMudar={(n) => trocar(i, { quantidade: numeroValido(n) })}
                   className={inputClass}
                 />
               </div>
@@ -224,14 +271,12 @@ export const EditorDeMateriais: React.FC<EditorDeMateriaisProps> = ({
                     <Ponto cor={COR_DO_CUSTO.ponto} />
                     Custo / {m.unidade || 'un'}
                   </label>
-                  <input
+                  <CampoDecimal
                     id={`${id}-custo`}
-                    type="number"
-                    min="0"
-                    step="0.0001"
-                    inputMode="decimal"
-                    value={m.custoUnitario || ''}
-                    onChange={(e) => trocar(i, { custoUnitario: numeroValido(e.target.value) })}
+                    dinheiro
+                    casas={4}
+                    valor={numeroValido(m.custoUnitario)}
+                    onMudar={(n) => trocar(i, { custoUnitario: numeroValido(n) })}
                     className={inputClass}
                   />
                 </div>
@@ -242,14 +287,12 @@ export const EditorDeMateriais: React.FC<EditorDeMateriaisProps> = ({
                     <Ponto cor={COR_DA_CLIENTE.ponto} />
                     Cliente / {m.unidade || 'un'}
                   </label>
-                  <input
+                  <CampoDecimal
                     id={`${id}-cliente`}
-                    type="number"
-                    min="0"
-                    step="0.0001"
-                    inputMode="decimal"
-                    value={m.valorCliente || ''}
-                    onChange={(e) => trocar(i, { valorCliente: numeroValido(e.target.value) })}
+                    dinheiro
+                    casas={4}
+                    valor={numeroValido(m.valorCliente)}
+                    onMudar={(n) => trocar(i, { valorCliente: numeroValido(n) })}
                     className={inputClass}
                   />
                 </div>
@@ -257,21 +300,28 @@ export const EditorDeMateriais: React.FC<EditorDeMateriaisProps> = ({
             </div>
 
             {/* Os totais da linha, lado a lado e cada um na sua cor: o custo do produto e o valor
-                para a cliente. Com os custos escondidos (o orçamento ao lado da cliente), só o dela. */}
+                para a cliente. Com os custos escondidos (o orçamento ao lado da cliente), só o dela.
+                Os dois se digitam: o total refaz o preço por unidade (`mudarTotal`). */}
             {mostrarValores && (
               <div className={`grid gap-2 ${mostrarCusto ? 'grid-cols-2' : 'grid-cols-1 sm:grid-cols-2'}`}>
                 {mostrarCusto && (
-                  <div className={`rounded-xl px-3 py-2 ${COR_DO_CUSTO.caixa}`}>
-                    <span className="block text-[12px] font-semibold">Total custo do produto</span>
-                    <span className="block text-[17px] font-bold tabular-nums">{formatBRL(custoDaLinha(m))}</span>
-                  </div>
+                  <TotalDaLinha
+                    id={`${id}-total-custo`}
+                    rotulo="Total custo do produto"
+                    cor={COR_DO_CUSTO.caixa}
+                    valor={custoDaLinha(m)}
+                    semQuantidade={!numeroValido(m.quantidade)}
+                    onMudar={(n) => mudarTotal(i, 'custoUnitario', n)}
+                  />
                 )}
-                <div className={`rounded-xl px-3 py-2 ${COR_DA_CLIENTE.caixa}`}>
-                  <span className="block text-[12px] font-semibold">
-                    {totalDaLinha === 'cliente' && !mostrarCusto ? 'Valor da linha' : 'Total para a cliente'}
-                  </span>
-                  <span className="block text-[17px] font-bold tabular-nums">{formatBRL(valorClienteDaLinha(m))}</span>
-                </div>
+                <TotalDaLinha
+                  id={`${id}-total-cliente`}
+                  rotulo={totalDaLinha === 'cliente' && !mostrarCusto ? 'Valor da linha' : 'Total para a cliente'}
+                  cor={COR_DA_CLIENTE.caixa}
+                  valor={valorClienteDaLinha(m)}
+                  semQuantidade={!numeroValido(m.quantidade)}
+                  onMudar={(n) => mudarTotal(i, 'valorCliente', n)}
+                />
               </div>
             )}
 

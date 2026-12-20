@@ -4,8 +4,8 @@ import { Recibo } from '../../types';
 import { baixarArquivo, gerarPdfDoElemento } from '../../utils/exportHelpers';
 import { buildWhatsAppUrl } from '../../utils/whatsapp';
 import { formatBRL } from '../../utils/formatters';
-import { nomeDoArquivoDoRecibo } from '../../utils/recibos';
-import { usePaginasDoComprovante } from '../quotes/usePaginasDoComprovante';
+import { comprovantesDoRecibo, nomeDoArquivoDoRecibo } from '../../utils/recibos';
+import { PaginaDoComprovante, useComprovantesDosRecibos } from '../quotes/usePaginasDoComprovante';
 import { PaginasDoRecibo } from './ReciboPrintable';
 import { PAGE_W } from '../documentos/estiloA4';
 
@@ -64,11 +64,25 @@ export const ReciboPreviewModal: React.FC<ReciboPreviewModalProps> = ({
   const [arquivo, setArquivo] = useState<File | null>(null);
   const areaRef = useRef<HTMLDivElement>(null);
   const paginasRef = useRef<HTMLDivElement>(null);
-  const comprovante = usePaginasDoComprovante(recibo?.comprovante);
-  const carregandoComprovante = comprovante.estado === 'carregando';
+  // Cada comprovante da lista vira folhas no fim do PDF, na ordem em que foram anexados
+  const anexos = recibo ? comprovantesDoRecibo(recibo) : [];
+  const { carregando: carregandoComprovante, porChave } = useComprovantesDosRecibos(
+    anexos.map((c, i) => ({ chave: String(i), comprovante: c }))
+  );
+  const estados = anexos.map((c, i) => ({ comprovante: c, estado: porChave[String(i)] }));
+  const folhasDosComprovantes: PaginaDoComprovante[][] = estados.flatMap(({ estado }) =>
+    estado?.estado === 'pronto' && estado.paginas.length > 0 ? [estado.paginas] : []
+  );
+  const comErro = estados.flatMap(({ comprovante, estado }) =>
+    estado?.estado === 'erro' ? [{ comprovante, mensagem: estado.mensagem }] : []
+  );
+  const folhasOmitidas = estados.reduce(
+    (soma, { estado }) => soma + (estado?.estado === 'pronto' ? estado.paginasOmitidas : 0),
+    0
+  );
 
-  // Recibo editado, ou o comprovante terminou de carregar: o PDF guardado deixou de valer.
-  const versao = `${recibo?.id}|${recibo?.updatedAt}|${comprovante.estado}`;
+  // Recibo editado, ou um comprovante terminou de carregar: o PDF guardado deixou de valer.
+  const versao = `${recibo?.id}|${recibo?.updatedAt}|${estados.map((e) => e.estado?.estado || '').join(',')}`;
   useEffect(() => {
     setArquivo(null);
     setAviso(null);
@@ -250,26 +264,26 @@ export const ReciboPreviewModal: React.FC<ReciboPreviewModalProps> = ({
       )}
 
       {/* O PDF sai sem o comprovante — quem envia precisa saber antes */}
-      {comprovante.estado === 'erro' && recibo.comprovante && (
-        <div className="px-6 py-3 bg-warn-bg border-b border-warn-line text-[13px] text-warn flex items-center gap-2 shrink-0">
+      {comErro.map(({ comprovante, mensagem }, i) => (
+        <div
+          key={`${comprovante.url}-${i}`}
+          className="px-6 py-3 bg-warn-bg border-b border-warn-line text-[13px] text-warn flex items-center gap-2 shrink-0"
+        >
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>
-            O comprovante não entrou no PDF: {comprovante.mensagem}.{' '}
-            <a
-              href={recibo.comprovante.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline font-semibold"
-            >
+            {anexos.length > 1 && comprovante.nome ? `O comprovante “${comprovante.nome}”` : 'O comprovante'}{' '}
+            não entrou no PDF: {mensagem}.{' '}
+            <a href={comprovante.url} target="_blank" rel="noopener noreferrer" className="underline font-semibold">
               Abrir o comprovante
             </a>
           </span>
         </div>
-      )}
-      {comprovante.estado === 'pronto' && comprovante.paginasOmitidas > 0 && (
+      ))}
+      {folhasOmitidas > 0 && (
         <div className="px-6 py-3 bg-warn-bg border-b border-warn-line text-[13px] text-warn flex items-center gap-2 shrink-0">
           <AlertCircle className="w-4 h-4 shrink-0" />
-          O comprovante tem mais folhas do que cabem; entraram só as {comprovante.paginas.length} primeiras.
+          {anexos.length > 1 ? 'Um comprovante tem' : 'O comprovante tem'} mais folhas do que cabem; ficaram de fora{' '}
+          {folhasOmitidas === 1 ? '1 folha' : `${folhasOmitidas} folhas`}.
         </div>
       )}
 
@@ -284,7 +298,7 @@ export const ReciboPreviewModal: React.FC<ReciboPreviewModalProps> = ({
           <div ref={paginasRef} className="flex flex-col gap-6">
             <PaginasDoRecibo
               recibo={recibo}
-              folhasDoComprovante={comprovante.estado === 'pronto' ? comprovante.paginas : undefined}
+              comprovantes={carregandoComprovante ? undefined : folhasDosComprovantes}
             />
           </div>
         </div>

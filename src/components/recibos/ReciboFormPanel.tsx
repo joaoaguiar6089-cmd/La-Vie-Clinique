@@ -6,6 +6,7 @@ import {
   Patient,
   Procedure,
   ProdutoDeEstoque,
+  PagamentoDoRecibo,
   Quote,
   QuoteComprovante,
   Recibo,
@@ -17,12 +18,15 @@ import { hojeISO } from '../../utils/attendances';
 import {
   MAXIMO_DE_ITENS,
   PARCELAS_MAXIMAS,
+  PagamentoSugerido,
+  comprovantesDoRecibo,
   isoParaDia,
   itensDoOrcamento,
   itensDoRecibo,
   montarClinicaDoRecibo,
   pagamentosSugeridos,
   parcelasDoRecibo,
+  partesDoPagamento,
   subtotalDoRecibo,
 } from '../../utils/recibos';
 import { sessoesDoProcedimento } from '../../utils/quoteFactory';
@@ -51,7 +55,8 @@ import {
   Segmentado,
 } from '../common/Tinta';
 import { PatientSearchSelect } from '../quotes/PatientSearchSelect';
-import { ComprovanteAnexado, EscolhaDeComprovante } from '../quotes/CampoDeComprovante';
+import { ListaDeComprovantes } from '../quotes/CampoDeComprovante';
+import { CampoDecimal } from '../common/CampoDecimal';
 import { ProcedureSearchAdd } from '../quotes/ProcedureSearchAdd';
 import { ProdutoSearchAdd } from '../quotes/ProdutoSearchAdd';
 import { rotuloDaEmbalagem } from '../../utils/estoque';
@@ -66,13 +71,42 @@ const FORMAS: { id: FormaDoRecibo; rotulo: string }[] = [
 /** "2026-10-15" → o ISO do meio-dia local desse dia — o formato de `Quote.pagoEm`. */
 const diaParaISO = (dia: string): string => new Date(`${dia}T12:00:00`).toISOString();
 
-/** "1500" → "1500.00"; o campo numérico precisa do ponto. */
-const valorDoCampo = (valor?: number): string =>
-  typeof valor === 'number' && valor > 0 ? valor.toFixed(2) : '';
-
-const numeroDoCampo = (texto: string): number => Number(String(texto).replace(',', '.')) || 0;
-
 const centavos = (valor: number): number => Math.round((valor + Number.EPSILON) * 100) / 100;
+
+/** Número vindo do banco ou do orçamento: só o positivo vale. */
+const positivo = (valor?: number): number => (typeof valor === 'number' && valor > 0 ? valor : 0);
+
+/**
+ * "Como ela pagou?": numa forma só (o de sempre), com uma entrada e o restante noutra forma (a
+ * entrada no Pix e o restante no cartão), ou em várias formas, cada uma com o seu valor.
+ */
+type ModoDoPagamento = 'uma' | 'entrada' | 'varias';
+
+const MODOS: { id: ModoDoPagamento; rotulo: string }[] = [
+  { id: 'uma', rotulo: 'Uma forma' },
+  { id: 'entrada', rotulo: 'Entrada + restante' },
+  { id: 'varias', rotulo: 'Várias formas' },
+];
+
+/** Uma linha do "Várias formas" no formulário. */
+interface ParteEmEdicao {
+  id: string;
+  forma: FormaDoRecibo;
+  valor: number;
+  parcelas: number;
+}
+
+/** Até quantas formas num recibo — é o que cabe na grade "Como foi pago" da folha. */
+const MAXIMO_DE_FORMAS = 4;
+/** Até quantos comprovantes num recibo. */
+const MAXIMO_DE_COMPROVANTES = 6;
+
+const parteNova = (forma: FormaDoRecibo, valor = 0, parcelas = 1): ParteEmEdicao => ({
+  id: crypto.randomUUID(),
+  forma,
+  valor,
+  parcelas: forma === 'credito' ? parcelas : 1,
+});
 
 /** O preço de catálogo, como o orçamento usa: o promocional, quando há. */
 const precoDoCatalogo = (proc: Procedure): number =>
@@ -83,12 +117,13 @@ interface ItemEmEdicao {
   id: string;
   titulo: string;
   sessoes: string;
-  valor: string;
+  /** Total da linha; 0 = sem valor (a tabela mostra "—"). */
+  valor: number;
   procedureId?: string;
-  /** Linha de produto do estoque: a quantidade (texto do campo) e a unidade. */
+  /** Linha de produto do estoque: a quantidade e a unidade. */
   produtoId?: string;
   unidade?: string;
-  quantidade: string;
+  quantidade: number;
   /**
    * O preço de uma unidade, só na tela: é o que permite mudar a quantidade e o valor acompanhar.
    * Nasce do estoque, ou do valor ÷ quantidade da linha que já existia.
@@ -102,11 +137,11 @@ const paraEdicao = (i: ReciboItem): ItemEmEdicao => {
     id: i.id,
     titulo: i.titulo,
     sessoes: String(i.sessoes || 1),
-    valor: valorDoCampo(i.valor),
+    valor: positivo(i.valor),
     procedureId: i.procedureId,
     produtoId: i.produtoId,
     unidade: i.unidade,
-    quantidade: String(quantidade),
+    quantidade,
     valorUnitario: i.produtoId && i.valor ? i.valor / quantidade : undefined,
   };
 };
@@ -115,9 +150,68 @@ const itemEmBranco = (): ItemEmEdicao => ({
   id: crypto.randomUUID(),
   titulo: '',
   sessoes: '1',
-  valor: '',
-  quantidade: '1',
+  valor: 0,
+  quantidade: 1,
 });
+
+/**
+ * A forma de uma parte do pagamento: as quatro pílulas e, no crédito, à vista ou parcelado, com o
+ * valor da parcela calculado sobre o valor daquela parte.
+ */
+const EscolhaDaForma: React.FC<{
+  id: string;
+  rotulo: string;
+  forma: FormaDoRecibo;
+  parcelas: number;
+  /** O valor desta parte — é sobre ele que a parcela é calculada. */
+  valor: number;
+  onMudar: (forma: FormaDoRecibo, parcelas: number) => void;
+  /** A entrada não parcela: no crédito, é à vista. */
+  semParcelas?: boolean;
+}> = ({ id, rotulo, forma, parcelas, valor, onMudar, semParcelas }) => {
+  const parcelado = forma === 'credito' && parcelas > 1 && !semParcelas;
+  return (
+    <div className="flex flex-col gap-2.5">
+      <PilulasDeEscolha
+        opcoes={FORMAS}
+        valor={forma}
+        onMudar={(f) => {
+          if (!f) return;
+          onMudar(f, f === 'credito' && !semParcelas ? parcelas : 1);
+        }}
+        rotulo={rotulo}
+        compacta
+      />
+      {forma === 'credito' && !semParcelas && (
+        <>
+          <Segmentado
+            opcoes={[
+              { id: 'vista', rotulo: 'À vista' },
+              { id: 'parcelado', rotulo: 'Parcelado' },
+            ]}
+            valor={parcelado ? 'parcelado' : 'vista'}
+            onMudar={(v) => onMudar('credito', v === 'parcelado' ? Math.max(2, parcelas) : 1)}
+            cheio
+            rotulo="À vista ou parcelado"
+          />
+          {parcelado && (
+            <ListaSuspensa
+              id={id}
+              rotulo={`Parcelas${valor > 0 ? ` · ${parcelas}× de ${formatBRL(valor / parcelas)}` : ''}`}
+              valor={String(parcelas)}
+              onMudar={(v) => onMudar('credito', Number(v))}
+              opcoes={Array.from({ length: PARCELAS_MAXIMAS - 1 }, (_, i) => ({
+                valor: String(i + 2),
+                rotulo: `${i + 2} vezes`,
+              }))}
+              buscavel={false}
+            />
+          )}
+        </>
+      )}
+    </div>
+  );
+};
 
 export interface ReciboFormPanelProps {
   aberto: boolean;
@@ -136,9 +230,10 @@ export interface ReciboFormPanelProps {
   onSalvo: (recibo: Recibo) => void;
 }
 
+
 /**
- * O formulário da nota de recibo: cliente (nome e CPF), data, valor, forma de pagamento — à
- * vista ou parcelado no crédito —, a lista do que foi pago e o comprovante.
+ * O formulário da nota de recibo: cliente (nome e CPF), data, como ela pagou — numa forma, com
+ * entrada + restante ou em várias formas —, a lista do que foi pago e os comprovantes.
  *
  * A lista segue a do orçamento: procedimento do catálogo ou fora dele, um por linha, numerados.
  * O nome de cada linha é livre — o mesmo procedimento tem protocolos diferentes de uma cliente
@@ -146,11 +241,12 @@ export interface ReciboFormPanelProps {
  * o valor de cada um.
  *
  * Vindo de um orçamento, quase tudo já chega preenchido: a cliente, os procedimentos, a data do
- * pagamento e a forma principal do orçamento com o valor dela. Se a cliente pagou por outra das
- * formas que o orçamento aceitava, um toque na pílula troca forma e valor juntos.
+ * pagamento e a forma principal do orçamento com o valor dela (o cartão com entrada já abre em
+ * "Entrada + restante"). Se a cliente pagou por outra das formas que o orçamento aceitava, um
+ * toque na pílula troca forma e valor juntos.
  *
- * O comprovante sobe **antes** do recibo ser gravado: se o Storage recusar, nada foi emitido e o
- * número não foi gasto.
+ * Os comprovantes sobem **antes** do recibo ser gravado: se o Storage recusar, nada foi emitido e
+ * o número não foi gasto.
  */
 export const ReciboFormPanel: React.FC<ReciboFormPanelProps> = ({
   aberto,
@@ -168,17 +264,24 @@ export const ReciboFormPanel: React.FC<ReciboFormPanelProps> = ({
   const [pacienteContato, setPacienteContato] = useState<string | undefined>(undefined);
   const [cpf, setCpf] = useState('');
   const [data, setData] = useState(hojeISO());
-  const [valor, setValor] = useState('');
+  const [modo, setModo] = useState<ModoDoPagamento>('uma');
+  /** O total recebido em "Uma forma" e em "Entrada + restante"; em "Várias formas", o combinado. */
+  const [valor, setValor] = useState(0);
+  /** A forma em "Uma forma"; em "Entrada + restante", a do restante. */
   const [forma, setForma] = useState<FormaDoRecibo>('pix');
   const [parcelas, setParcelas] = useState(1);
+  const [entradaValor, setEntradaValor] = useState(0);
+  const [entradaForma, setEntradaForma] = useState<FormaDoRecibo>('pix');
+  const [partes, setPartes] = useState<ParteEmEdicao[]>([]);
   const [itens, setItens] = useState<ItemEmEdicao[]>([itemEmBranco()]);
-  const [desconto, setDesconto] = useState('');
+  const [desconto, setDesconto] = useState(0);
   const [produtos, setProdutos] = useState<ProdutoDeEstoque[]>([]);
-  /** O comprovante que continua no recibo — o já gravado, até ser trocado ou removido. */
-  const [comprovanteAtual, setComprovanteAtual] = useState<QuoteComprovante | undefined>(undefined);
-  const [arquivo, setArquivo] = useState<File | null>(null);
+  /** Os comprovantes que continuam no recibo — os já gravados, até alguém remover. */
+  const [anexados, setAnexados] = useState<QuoteComprovante[]>([]);
+  /** Os arquivos escolhidos agora; sobem ao salvar. */
+  const [arquivos, setArquivos] = useState<File[]>([]);
   const [erros, setErros] = useState<
-    Partial<Record<'nome' | 'cpf' | 'data' | 'valor' | 'itens' | 'desconto', string>>
+    Partial<Record<'nome' | 'cpf' | 'data' | 'valor' | 'entrada' | 'partes' | 'itens' | 'desconto', string>>
   >({});
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
@@ -215,7 +318,10 @@ export const ReciboFormPanel: React.FC<ReciboFormPanelProps> = ({
     setErros({});
     setErro(null);
     setSalvando(false);
-    setArquivo(null);
+    setArquivos([]);
+    setPartes([]);
+    setEntradaValor(0);
+    setEntradaForma('pix');
 
     if (recibo) {
       setPacienteId(recibo.pacienteId);
@@ -223,13 +329,29 @@ export const ReciboFormPanel: React.FC<ReciboFormPanelProps> = ({
       setPacienteContato(recibo.pacienteContato);
       setCpf(formatCpf(recibo.pacienteCpf || ''));
       setData(recibo.dataPagamento || hojeISO());
-      setValor(valorDoCampo(recibo.valor));
-      setForma(recibo.forma);
-      setParcelas(parcelasDoRecibo(recibo));
+      setValor(positivo(recibo.valor));
+      // O modo sai das partes gravadas: uma, entrada + restante, ou várias
+      const gravadas = partesDoPagamento(recibo);
+      if (gravadas.length === 1) {
+        setModo('uma');
+        setForma(recibo.forma);
+        setParcelas(parcelasDoRecibo(recibo));
+      } else if (gravadas.length === 2 && gravadas[0].entrada) {
+        setModo('entrada');
+        setEntradaValor(gravadas[0].valor);
+        setEntradaForma(gravadas[0].forma);
+        setForma(gravadas[1].forma);
+        setParcelas(parcelasDoRecibo(gravadas[1]));
+      } else {
+        setModo('varias');
+        setPartes(gravadas.map((p) => ({ id: p.id, forma: p.forma, valor: p.valor, parcelas: parcelasDoRecibo(p) })));
+        setForma(recibo.forma);
+        setParcelas(parcelasDoRecibo(recibo));
+      }
       const doRecibo = itensDoRecibo(recibo).map(paraEdicao);
       setItens(doRecibo.length > 0 ? doRecibo : [itemEmBranco()]);
-      setDesconto(valorDoCampo(recibo.desconto));
-      setComprovanteAtual(recibo.comprovante);
+      setDesconto(positivo(recibo.desconto));
+      setAnexados(comprovantesDoRecibo(recibo));
       return;
     }
 
@@ -244,60 +366,159 @@ export const ReciboFormPanel: React.FC<ReciboFormPanelProps> = ({
     setCpf(formatCpf(paciente?.cpf || ''));
     const parcela = orcamento && ehParcelado(orcamento) ? progressoDoParcelamento(orcamento) : null;
     setData((orcamento?.status === 'pago' && !parcela && isoParaDia(orcamento.pagoEm)) || hojeISO());
-    setValor(valorDoCampo(parcela ? parcela.proximoValor : principal?.valor ?? orcamento?.total));
-    setForma(principal?.forma === 'credito' && parcela ? 'pix' : principal?.forma || 'pix');
-    setParcelas(parcela ? 1 : principal?.parcelas || 1);
+    setValor(positivo(parcela ? parcela.proximoValor : principal?.valor ?? orcamento?.total));
+    if (principal?.entrada && !parcela) {
+      // O orçamento combinou entrada + cartão: o recibo já abre assim
+      setModo('entrada');
+      setEntradaValor(principal.entrada.valor);
+      setEntradaForma(principal.entrada.forma);
+      setForma(principal.forma);
+      setParcelas(principal.parcelas || 1);
+    } else {
+      setModo('uma');
+      setForma(principal?.forma === 'credito' && parcela ? 'pix' : principal?.forma || 'pix');
+      setParcelas(parcela ? 1 : principal?.parcelas || 1);
+    }
     const doOrcamento = orcamento ? itensDoOrcamento(orcamento).map(paraEdicao) : [];
     // No parcelado, cada recibo é uma parte do total: os itens saem sem valor (a tabela mostra "—")
     // e o que vale é o recebido — senão o PDF mostraria a soma dos itens acima de uma parcela.
     setItens(
       doOrcamento.length > 0
         ? parcela
-          ? doOrcamento.map((i) => ({ ...i, valor: '', valorUnitario: undefined }))
+          ? doOrcamento.map((i) => ({ ...i, valor: 0, valorUnitario: undefined }))
           : doOrcamento
         : [itemEmBranco()]
     );
     // Os itens chegam com o valor de cada um no orçamento; o que ele abateu do total vem aqui.
-    setDesconto(parcela ? '' : valorDoCampo(principal?.desconto));
-    setComprovanteAtual(undefined);
+    setDesconto(parcela ? 0 : positivo(principal?.desconto));
+    setAnexados([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aberto, recibo?.id, orcamento?.id]);
 
-  const valorNumero = numeroDoCampo(valor);
-  const parcelado = forma === 'credito' && parcelas > 1;
+  // ---------- O pagamento
+  const somaDasPartes = centavos(partes.reduce((s, p) => s + positivo(p.valor), 0));
+  /** O que a cliente pagou, somadas todas as formas — o valor do recibo. */
+  const totalRecebido = modo === 'varias' ? somaDasPartes : valor;
+  /** Em "Entrada + restante", o que ficou para a segunda forma. */
+  const restante = centavos(valor - entradaValor);
+  const limparErro = (...chaves: (keyof typeof erros)[]) =>
+    setErros((e) => {
+      const novo = { ...e };
+      chaves.forEach((c) => delete novo[c]);
+      return novo;
+    });
 
+  /** As partes como serão gravadas — uma só no "Uma forma". */
+  const partesParaGravar = (): PagamentoDoRecibo[] => {
+    if (modo === 'uma') {
+      return [{ id: 'unica', forma, valor: totalRecebido, parcelas: forma === 'credito' ? parcelas : undefined }];
+    }
+    if (modo === 'entrada') {
+      return [
+        { id: 'entrada', forma: entradaForma, valor: entradaValor, entrada: true },
+        { id: 'restante', forma, valor: restante, parcelas: forma === 'credito' ? parcelas : undefined },
+      ];
+    }
+    return partes
+      .filter((p) => p.valor > 0)
+      .map((p) => ({ id: p.id, forma: p.forma, valor: p.valor, parcelas: p.forma === 'credito' ? p.parcelas : undefined }));
+  };
+
+  /**
+   * Trocar o "como ela pagou" leva o que já foi preenchido junto: a entrada vira a primeira das
+   * várias formas, a soma das várias vira o total, e assim por diante.
+   */
+  const trocarModo = (novo: ModoDoPagamento) => {
+    if (novo === modo) return;
+    if (novo === 'varias') {
+      setPartes(
+        modo === 'entrada'
+          ? [parteNova(entradaForma, entradaValor), parteNova(forma, Math.max(0, restante), parcelas)]
+          : [parteNova(forma, 0, parcelas), parteNova(forma === 'pix' ? 'credito' : 'pix')]
+      );
+    } else if (modo === 'varias') {
+      const validas = partes.filter((p) => p.valor > 0);
+      if (somaDasPartes > 0) setValor(somaDasPartes);
+      const [primeira, segunda] = validas.length > 0 ? validas : partes;
+      if (novo === 'uma' && primeira) {
+        setForma(primeira.forma);
+        setParcelas(primeira.parcelas);
+      }
+      if (novo === 'entrada') {
+        if (primeira) {
+          setEntradaValor(primeira.valor);
+          setEntradaForma(primeira.forma);
+        }
+        if (segunda) {
+          setForma(segunda.forma);
+          setParcelas(segunda.parcelas);
+        }
+      }
+    }
+    setModo(novo);
+    limparErro('valor', 'entrada', 'partes');
+  };
+
+  const mudarParte = (id: string, patch: Partial<ParteEmEdicao>) => {
+    setPartes((atual) => atual.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+    limparErro('partes', 'valor');
+  };
+
+  /** Toque numa forma do orçamento: preenche forma, valor e desconto de uma vez. */
+  const aplicarSugestao = (s: PagamentoSugerido) => {
+    setValor(s.valor);
+    setDesconto(s.desconto);
+    setForma(s.forma);
+    setParcelas(s.parcelas);
+    if (s.entrada) {
+      setModo('entrada');
+      setEntradaValor(s.entrada.valor);
+      setEntradaForma(s.entrada.forma);
+    } else {
+      setModo('uma');
+    }
+    limparErro('valor', 'entrada', 'desconto');
+  };
+
+  const sugestaoAtiva = (s: PagamentoSugerido): boolean =>
+    s.forma === forma &&
+    s.parcelas === parcelas &&
+    Math.abs(s.valor - valor) < 0.005 &&
+    (s.entrada
+      ? modo === 'entrada' && s.entrada.forma === entradaForma && Math.abs(s.entrada.valor - entradaValor) < 0.005
+      : modo === 'uma');
+
+  // ---------- Os itens
   const itensPreenchidos = itens.filter((i) => i.titulo.trim());
-  const descontoNumero = numeroDoCampo(desconto);
   /** A soma dos itens — só quando todos têm valor; com algum em branco, não é a soma de nada. */
-  const subtotal = subtotalDoRecibo(itensPreenchidos.map((i) => ({ valor: numeroDoCampo(i.valor) })));
-  const totalDosItens = subtotal !== null ? centavos(subtotal - Math.max(0, descontoNumero)) : null;
+  const subtotal = subtotalDoRecibo(itensPreenchidos.map((i) => ({ valor: i.valor })));
+  const totalDosItens = subtotal !== null ? centavos(subtotal - Math.max(0, desconto)) : null;
   /** Subtotal menos desconto longe do recebido: aviso, sem impedir — pode ser de propósito (a entrada). */
   const somaDiferente =
-    totalDosItens !== null && totalDosItens > 0 && Math.abs(totalDosItens - valorNumero) >= 0.01;
+    totalDosItens !== null && totalDosItens > 0 && Math.abs(totalDosItens - totalRecebido) >= 0.01;
 
   const mudarItem = (id: string, patch: Partial<ItemEmEdicao>) => {
     setItens((atual) => atual.map((i) => (i.id === id ? { ...i, ...patch } : i)));
-    setErros((e) => ({ ...e, itens: undefined }));
+    limparErro('itens');
   };
 
   /** No produto, mudar a quantidade refaz o valor da linha pelo preço de uma unidade. */
-  const mudarQuantidade = (item: ItemEmEdicao, texto: string) => {
-    const n = numeroDoCampo(texto);
-    const anterior = numeroDoCampo(item.quantidade) || 1;
-    const unitario = item.valorUnitario ?? (numeroDoCampo(item.valor) > 0 ? numeroDoCampo(item.valor) / anterior : 0);
+  const mudarQuantidade = (item: ItemEmEdicao, n: number) => {
+    const anterior = item.quantidade || 1;
+    const unitario = item.valorUnitario ?? (item.valor > 0 ? item.valor / anterior : 0);
     mudarItem(item.id, {
-      quantidade: texto,
+      quantidade: n,
       valorUnitario: unitario,
-      ...(n > 0 && unitario > 0 ? { valor: valorDoCampo(centavos(n * unitario)) } : {}),
+      ...(n > 0 && unitario > 0 ? { valor: centavos(n * unitario) } : {}),
     });
   };
 
   /** Valor digitado na linha do produto: passa a ser ele o preço de uma unidade dali em diante. */
-  const mudarValor = (item: ItemEmEdicao, texto: string) => {
-    const quantidade = numeroDoCampo(item.quantidade) || 1;
+  const mudarValor = (item: ItemEmEdicao, n: number) => {
+    const quantidade = item.quantidade || 1;
     mudarItem(item.id, {
-      valor: texto,
-      valorUnitario: item.produtoId ? numeroDoCampo(texto) / quantidade : undefined,
+      valor: n,
+      valorUnitario: item.produtoId ? n / quantidade : undefined,
     });
   };
 
@@ -314,7 +535,7 @@ export const ReciboFormPanel: React.FC<ReciboFormPanelProps> = ({
       if (emBranco >= 0) return atual.map((i, n) => (n === emBranco ? novo : i));
       return atual.length >= MAXIMO_DE_ITENS ? atual : [...atual, novo];
     });
-    setErros((e) => ({ ...e, itens: undefined }));
+    limparErro('itens');
   };
 
   /** Do catálogo, com o preço dele — editável, como tudo na linha. */
@@ -323,9 +544,9 @@ export const ReciboFormPanel: React.FC<ReciboFormPanelProps> = ({
       id: crypto.randomUUID(),
       titulo: proc.title,
       sessoes: String(sessoesDoProcedimento(proc)),
-      valor: valorDoCampo(precoDoCatalogo(proc)),
+      valor: positivo(precoDoCatalogo(proc)),
       procedureId: proc.id,
-      quantidade: '1',
+      quantidade: 1,
     });
 
   /** Do estoque: uma unidade, pelo valor repassado à cliente. */
@@ -334,10 +555,10 @@ export const ReciboFormPanel: React.FC<ReciboFormPanelProps> = ({
       id: crypto.randomUUID(),
       titulo: produto.nome,
       sessoes: '1',
-      valor: valorDoCampo(centavos(produto.valorCliente)),
+      valor: centavos(positivo(produto.valorCliente)),
       produtoId: produto.id,
       unidade: produto.unidade || 'un',
-      quantidade: '1',
+      quantidade: 1,
       valorUnitario: produto.valorCliente > 0 ? produto.valorCliente : undefined,
     });
 
@@ -345,7 +566,7 @@ export const ReciboFormPanel: React.FC<ReciboFormPanelProps> = ({
     setPacienteId(escolha.id);
     setPacienteNome(escolha.nome);
     setPacienteContato(escolha.contato);
-    setErros((e) => ({ ...e, nome: undefined }));
+    limparErro('nome');
     // Escolheu do cadastro: o CPF vem junto, se ela tiver
     if (escolha.id) {
       const doCadastro = pacientes.find((p) => p.id === escolha.id);
@@ -353,10 +574,24 @@ export const ReciboFormPanel: React.FC<ReciboFormPanelProps> = ({
     }
   };
 
-  const escolherArquivo = (novo: File | null) => {
-    const problema = novo ? problemaNoArquivoDeComprovante(novo) : null;
-    setErro(problema);
-    setArquivo(novo && !problema ? novo : null);
+  // ---------- Os comprovantes
+  const comprovantesOriginais = recibo ? comprovantesDoRecibo(recibo) : [];
+  const adicionarArquivos = (novos: File[]) => {
+    const problemas: string[] = [];
+    const validos: File[] = [];
+    novos.forEach((f) => {
+      const problema = problemaNoArquivoDeComprovante(f);
+      if (problema) problemas.push(`${f.name}: ${problema}`);
+      else validos.push(f);
+    });
+    const espaco = Math.max(0, MAXIMO_DE_COMPROVANTES - anexados.length - arquivos.length);
+    if (validos.length > espaco) {
+      problemas.push(
+        `Cabem até ${MAXIMO_DE_COMPROVANTES} comprovantes por recibo — ${validos.length - espaco} ficaram de fora.`
+      );
+    }
+    setArquivos((atual) => [...atual, ...validos.slice(0, espaco)]);
+    setErro(problemas.length > 0 ? problemas.join(' ') : null);
   };
 
   const validar = (): boolean => {
@@ -366,12 +601,26 @@ export const ReciboFormPanel: React.FC<ReciboFormPanelProps> = ({
     if (digitosCpf && digitosCpf.length !== 11) novos.cpf = 'O CPF tem 11 dígitos.';
     if (!data) novos.data = 'Informe a data do pagamento.';
     else if (data > hojeISO()) novos.data = 'O recibo é de um pagamento que já aconteceu.';
-    if (!(valorNumero > 0)) novos.valor = 'Informe o valor recebido.';
-    else if (progresso && valorNumero - progresso.pendente >= 0.01)
-      novos.valor = `Passa do que falta pagar do orçamento (${formatBRL(progresso.pendente)}).`;
+
+    if (modo === 'varias') {
+      if (partes.length === 0 || partes.some((p) => !(p.valor > 0)))
+        novos.partes = 'Informe o valor de cada forma — ou remova a que sobrou.';
+    } else if (!(valor > 0)) {
+      novos.valor = 'Informe o valor recebido.';
+    }
+    if (modo === 'entrada' && valor > 0) {
+      if (!(entradaValor > 0)) novos.entrada = 'Informe o valor da entrada.';
+      else if (entradaValor >= valor) novos.entrada = 'A entrada precisa ser menor que o total recebido.';
+    }
+    if (progresso && totalRecebido - progresso.pendente >= 0.01) {
+      const msg = `Passa do que falta pagar do orçamento (${formatBRL(progresso.pendente)}).`;
+      if (modo === 'varias') novos.partes = msg;
+      else novos.valor = msg;
+    }
+
     if (itensPreenchidos.length === 0) novos.itens = 'Informe ao menos um procedimento ou produto.';
-    if (descontoNumero < 0) novos.desconto = 'O desconto não pode ser negativo.';
-    else if (subtotal !== null && descontoNumero > subtotal) novos.desconto = 'O desconto passa da soma dos itens.';
+    if (desconto < 0) novos.desconto = 'O desconto não pode ser negativo.';
+    else if (subtotal !== null && desconto > subtotal) novos.desconto = 'O desconto passa da soma dos itens.';
     setErros(novos);
     return Object.keys(novos).length === 0;
   };
@@ -382,26 +631,31 @@ export const ReciboFormPanel: React.FC<ReciboFormPanelProps> = ({
     setErro(null);
 
     const id = recibo?.id ?? crypto.randomUUID();
-    let novoComprovante: QuoteComprovante | undefined;
+    const enviados: QuoteComprovante[] = [];
     try {
-      if (arquivo) novoComprovante = await enviarComprovanteDoRecibo(id, arquivo);
+      // Um depois do outro: se um falhar, os que já subiram são apagados e nada é emitido
+      for (const arquivo of arquivos) enviados.push(await enviarComprovanteDoRecibo(id, arquivo));
 
       const digitosCpf = cpf.replace(/\D/g, '');
+      const pagos = partesParaGravar().map((p) => ({ ...p, valor: centavos(p.valor) }));
+      const principal = pagos[0];
+      const comprovantes = [...anexados, ...enviados];
       const draft: ReciboDraft = {
         dataPagamento: data,
-        valor: Math.round(valorNumero * 100) / 100,
-        forma,
-        parcelas: forma === 'credito' ? parcelas : undefined,
+        valor: centavos(totalRecebido),
+        forma: principal.forma,
+        parcelas: principal.forma === 'credito' ? principal.parcelas || 1 : undefined,
+        // Com uma forma só, o recibo fica como sempre foi: forma, parcelas e valor dizem tudo
+        pagamentos: pagos.length > 1 ? pagos : undefined,
         pacienteId,
         pacienteNome: pacienteNome.trim(),
         pacienteCpf: digitosCpf || undefined,
         pacienteContato: pacienteContato || undefined,
         itens: itensPreenchidos.map((i) => {
-          const valorDoItem = numeroDoCampo(i.valor);
           const comum = {
             id: i.id,
             titulo: i.titulo.trim(),
-            valor: valorDoItem > 0 ? centavos(valorDoItem) : undefined,
+            valor: i.valor > 0 ? centavos(i.valor) : undefined,
             procedureId: i.procedureId,
           };
           return i.produtoId
@@ -409,11 +663,11 @@ export const ReciboFormPanel: React.FC<ReciboFormPanelProps> = ({
                 ...comum,
                 produtoId: i.produtoId,
                 unidade: i.unidade || 'un',
-                quantidade: numeroDoCampo(i.quantidade) > 0 ? numeroDoCampo(i.quantidade) : 1,
+                quantidade: i.quantidade > 0 ? i.quantidade : 1,
               }
-            : { ...comum, sessoes: Math.max(1, Math.round(numeroDoCampo(i.sessoes) || 1)) };
+            : { ...comum, sessoes: Math.max(1, Math.round(Number(i.sessoes) || 1)) };
         }),
-        desconto: descontoNumero > 0 ? centavos(descontoNumero) : undefined,
+        desconto: desconto > 0 ? centavos(desconto) : undefined,
         // O "Referente a" de texto virou a lista; a observação dos recibos antigos fica como estava.
         referente: undefined,
         observacoes: recibo?.observacoes,
@@ -425,19 +679,20 @@ export const ReciboFormPanel: React.FC<ReciboFormPanelProps> = ({
               ordem: progresso.proximaOrdem,
               de: Math.max(progresso.plano.pagamentos, progresso.proximaOrdem),
               entrada: progresso.plano.entrada > 0 && progresso.proximaOrdem === 1,
-              saldo: Math.max(0, centavos(progresso.pendente - valorNumero)),
+              saldo: Math.max(0, centavos(progresso.pendente - totalRecebido)),
             }
           : recibo?.parcelaDoOrcamento,
-        comprovante: novoComprovante ?? comprovanteAtual,
+        // A lista livre; o comprovante único de antes, se havia, entrou nela ao abrir
+        comprovantes: comprovantes.length > 0 ? comprovantes : undefined,
+        comprovante: undefined,
         clinica: montarClinicaDoRecibo(clinic),
       };
 
       const salvo = recibo ? await atualizarRecibo(recibo, draft) : await criarRecibo(id, draft);
 
-      // O arquivo que saiu do recibo (trocado ou removido) não fica órfão no Storage.
-      if (recibo?.comprovante && recibo.comprovante.url !== salvo.comprovante?.url) {
-        void apagarComprovante(recibo.comprovante);
-      }
+      // O arquivo que saiu do recibo (removido) não fica órfão no Storage.
+      const ficaram = new Set(comprovantesDoRecibo(salvo).map((c) => c.url));
+      comprovantesOriginais.filter((c) => !ficaram.has(c.url)).forEach((c) => void apagarComprovante(c));
 
       // Recibo de orçamento ainda aberto: a cliente pagou, então o orçamento passa a pago. No
       // parcelado, não: quem decide é a soma dos recibos (`sincronizarRecebimentosDoOrcamento`).
@@ -458,14 +713,15 @@ export const ReciboFormPanel: React.FC<ReciboFormPanelProps> = ({
       onFechar();
       onSalvo(salvo);
     } catch (e) {
-      // O arquivo subiu mas o recibo não foi gravado: não deixa o comprovante órfão.
-      if (novoComprovante) void apagarComprovante(novoComprovante);
+      // Os arquivos subiram mas o recibo não foi gravado: não deixa comprovante órfão.
+      enviados.forEach((c) => void apagarComprovante(c));
       setErro((e as Error).message);
       setSalvando(false);
     }
   };
 
   const prefixoReais = <span className="text-[14px] font-semibold text-ink-soft shrink-0">R$</span>;
+  const cartao = 'rounded-2xl bg-card border border-ink/10 p-3.5 flex flex-col gap-3';
 
   const cabecalho = quoteNumero ? (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-cream/8 px-3.5 py-3">
@@ -495,6 +751,28 @@ export const ReciboFormPanel: React.FC<ReciboFormPanelProps> = ({
     </div>
   ) : undefined;
 
+  /** O campo do total recebido — em "Uma forma" e em "Entrada + restante". */
+  const campoDoTotal = (
+    <CampoTinta
+      rotulo={modo === 'entrada' ? 'Total recebido' : 'Valor recebido'}
+      htmlFor="recibo-valor"
+      erro={erros.valor}
+      prefixo={prefixoReais}
+    >
+      <CampoDecimal
+        id="recibo-valor"
+        dinheiro
+        valor={valor}
+        onMudar={(n) => {
+          setValor(n);
+          limparErro('valor', 'entrada');
+        }}
+        placeholder="0,00"
+        className={`${INPUT_TINTA} text-[18px] font-bold tabular-nums`}
+      />
+    </CampoTinta>
+  );
+
   return (
     <SidePanel
       aberto={aberto}
@@ -508,7 +786,7 @@ export const ReciboFormPanel: React.FC<ReciboFormPanelProps> = ({
       }
       cabecalho={cabecalho}
       bloqueado={salvando}
-      alterado={!!arquivo || comprovanteAtual !== (recibo?.comprovante ?? undefined)}
+      alterado={arquivos.length > 0 || anexados.length !== comprovantesOriginais.length}
       rodape={
         <BotaoPrincipal onClick={salvar} disabled={salvando}>
           {salvando && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -516,7 +794,7 @@ export const ReciboFormPanel: React.FC<ReciboFormPanelProps> = ({
             ? 'Salvando…'
             : editando
             ? 'Salvar alterações'
-            : `Emitir recibo${valorNumero > 0 ? ` · ${formatBRL(valorNumero)}` : ''}`}
+            : `Emitir recibo${totalRecebido > 0 ? ` · ${formatBRL(totalRecebido)}` : ''}`}
         </BotaoPrincipal>
       }
     >
@@ -559,7 +837,7 @@ export const ReciboFormPanel: React.FC<ReciboFormPanelProps> = ({
               value={cpf}
               onChange={(e) => {
                 setCpf(formatCpf(e.target.value));
-                setErros((x) => ({ ...x, cpf: undefined }));
+                limparErro('cpf');
               }}
               placeholder="000.000.000-00"
               className={`${INPUT_TINTA} tabular-nums`}
@@ -571,25 +849,37 @@ export const ReciboFormPanel: React.FC<ReciboFormPanelProps> = ({
         <section className="flex flex-col gap-3">
           <h3 className="font-serif-luxury text-[22px] font-semibold text-ink">Pagamento</h3>
 
-          {sugestoes.length > 1 && (
+          <CampoTinta rotulo="Data do pagamento" htmlFor="recibo-data" erro={erros.data} className="max-w-[260px]">
+            <input
+              id="recibo-data"
+              type="date"
+              value={data}
+              max={hojeISO()}
+              onChange={(e) => {
+                setData(e.target.value);
+                limparErro('data');
+              }}
+              className={`${INPUT_TINTA} tabular-nums`}
+            />
+          </CampoTinta>
+
+          <div>
+            <RotuloTinta>Como ela pagou?</RotuloTinta>
+            <Segmentado opcoes={MODOS} valor={modo} onMudar={trocarModo} cheio rotulo="Como ela pagou?" />
+          </div>
+
+          {modo !== 'varias' && (sugestoes.length > 1 || sugestoes.some((s) => s.entrada)) && (
             <div>
-              <RotuloTinta>Como a cliente pagou?</RotuloTinta>
+              <RotuloTinta>Pelas formas do orçamento</RotuloTinta>
               <div className="flex flex-wrap gap-2">
                 {sugestoes.map((s) => {
-                  const ativa =
-                    s.forma === forma && s.parcelas === parcelas && Math.abs(s.valor - valorNumero) < 0.005;
+                  const ativa = sugestaoAtiva(s);
                   return (
                     <button
                       key={s.id}
                       type="button"
                       aria-pressed={ativa}
-                      onClick={() => {
-                        setForma(s.forma);
-                        setParcelas(s.parcelas);
-                        setValor(valorDoCampo(s.valor));
-                        setDesconto(valorDoCampo(s.desconto));
-                        setErros((x) => ({ ...x, valor: undefined, desconto: undefined }));
-                      }}
+                      onClick={() => aplicarSugestao(s)}
                       className={`h-10 px-4 rounded-full text-[14px] font-semibold tabular-nums transition-colors ${
                         ativa ? 'bg-ink text-white' : 'bg-line-soft text-ink hover:bg-[#E6E2DA]'
                       }`}
@@ -605,75 +895,163 @@ export const ReciboFormPanel: React.FC<ReciboFormPanelProps> = ({
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-2.5">
-            <CampoTinta rotulo="Data do pagamento" htmlFor="recibo-data" erro={erros.data}>
-              <input
-                id="recibo-data"
-                type="date"
-                value={data}
-                max={hojeISO()}
-                onChange={(e) => {
-                  setData(e.target.value);
-                  setErros((x) => ({ ...x, data: undefined }));
-                }}
-                className={`${INPUT_TINTA} tabular-nums`}
-              />
-            </CampoTinta>
-            <CampoTinta rotulo="Valor recebido" htmlFor="recibo-valor" erro={erros.valor} prefixo={prefixoReais}>
-              <input
-                id="recibo-valor"
-                type="number"
-                min="0"
-                step="0.01"
-                inputMode="decimal"
-                value={valor}
-                onChange={(e) => {
-                  setValor(e.target.value);
-                  setErros((x) => ({ ...x, valor: undefined }));
-                }}
-                placeholder="0,00"
-                className={`${INPUT_TINTA} text-[18px] font-bold tabular-nums`}
-              />
-            </CampoTinta>
-          </div>
-
-          <div>
-            <RotuloTinta>Forma de pagamento</RotuloTinta>
-            <PilulasDeEscolha
-              opcoes={FORMAS}
-              valor={forma}
-              onMudar={(f) => {
-                if (!f) return;
-                setForma(f);
-                if (f !== 'credito') setParcelas(1);
-              }}
-              rotulo="Forma de pagamento"
-            />
-          </div>
-
-          {forma === 'credito' && (
-            <div className="flex flex-col gap-2.5">
-              <Segmentado
-                opcoes={[
-                  { id: 'vista', rotulo: 'À vista' },
-                  { id: 'parcelado', rotulo: 'Parcelado' },
-                ]}
-                valor={parcelado ? 'parcelado' : 'vista'}
-                onMudar={(v) => setParcelas(v === 'parcelado' ? Math.max(2, parcelas) : 1)}
-                cheio
-                rotulo="À vista ou parcelado"
-              />
-              {parcelado && (
-                <ListaSuspensa
+          {/* Uma forma: o de sempre */}
+          {modo === 'uma' && (
+            <>
+              {campoDoTotal}
+              <div>
+                <RotuloTinta>Forma de pagamento</RotuloTinta>
+                <EscolhaDaForma
                   id="recibo-parcelas"
-                  rotulo={`Parcelas${valorNumero > 0 ? ` · ${parcelas}× de ${formatBRL(valorNumero / parcelas)}` : ''}`}
-                  valor={String(parcelas)}
-                  onMudar={(v) => setParcelas(Number(v))}
-                  opcoes={Array.from({ length: PARCELAS_MAXIMAS - 1 }, (_, i) => ({ valor: String(i + 2), rotulo: `${i + 2} vezes` }))}
-                  buscavel={false}
+                  rotulo="Forma de pagamento"
+                  forma={forma}
+                  parcelas={parcelas}
+                  valor={valor}
+                  onMudar={(f, n) => {
+                    setForma(f);
+                    setParcelas(n);
+                  }}
                 />
+              </div>
+            </>
+          )}
+
+          {/* Entrada + restante: o total, a entrada, e o que sobrou noutra forma */}
+          {modo === 'entrada' && (
+            <>
+              {campoDoTotal}
+              <div className={cartao}>
+                <p className="text-[15px] font-bold text-ink">Entrada</p>
+                <CampoTinta rotulo="Valor da entrada" htmlFor="recibo-entrada" erro={erros.entrada} prefixo={prefixoReais}>
+                  <CampoDecimal
+                    id="recibo-entrada"
+                    dinheiro
+                    valor={entradaValor}
+                    onMudar={(n) => {
+                      setEntradaValor(n);
+                      limparErro('entrada');
+                    }}
+                    placeholder="0,00"
+                    className={`${INPUT_TINTA} tabular-nums`}
+                  />
+                </CampoTinta>
+                <EscolhaDaForma
+                  id="recibo-entrada-forma"
+                  rotulo="Forma da entrada"
+                  forma={entradaForma}
+                  parcelas={1}
+                  valor={entradaValor}
+                  semParcelas
+                  onMudar={(f) => setEntradaForma(f)}
+                />
+              </div>
+              <div className={cartao}>
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className="text-[15px] font-bold text-ink">Restante</p>
+                  <p className="text-[17px] font-bold text-ink tabular-nums">
+                    {valor > 0 && entradaValor > 0 ? formatBRL(Math.max(0, restante)) : '—'}
+                  </p>
+                </div>
+                <EscolhaDaForma
+                  id="recibo-restante-parcelas"
+                  rotulo="Forma do restante"
+                  forma={forma}
+                  parcelas={parcelas}
+                  valor={Math.max(0, restante)}
+                  onMudar={(f, n) => {
+                    setForma(f);
+                    setParcelas(n);
+                  }}
+                />
+                <p className="text-[13px] text-ink-soft leading-snug">
+                  O restante é o total recebido menos a entrada — calculado sozinho.
+                </p>
+              </div>
+            </>
+          )}
+
+          {/* Várias formas: cada uma com o seu valor; o total é a soma */}
+          {modo === 'varias' && (
+            <>
+              {erros.partes && (
+                <AvisoTinta tom="erro" icone={AlertCircle}>
+                  {erros.partes}
+                </AvisoTinta>
               )}
-            </div>
+              {partes.map((p, n) => {
+                const falta = centavos(valor - partes.reduce((s, o) => s + (o.id === p.id ? 0 : positivo(o.valor)), 0));
+                return (
+                  <div key={p.id} className={cartao}>
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-[15px] font-bold text-ink">{n + 1}ª forma</p>
+                      {partes.length > 2 && (
+                        <button
+                          type="button"
+                          onClick={() => setPartes((atual) => atual.filter((o) => o.id !== p.id))}
+                          aria-label={`Remover a ${n + 1}ª forma`}
+                          title="Remover"
+                          className="w-9 h-9 -mr-1 rounded-full flex items-center justify-center text-ink-soft hover:text-danger hover:bg-danger-bg transition-colors"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                    <div>
+                      <CampoTinta rotulo="Valor" htmlFor={`recibo-parte-valor-${p.id}`} prefixo={prefixoReais}>
+                        <CampoDecimal
+                          id={`recibo-parte-valor-${p.id}`}
+                          dinheiro
+                          valor={p.valor}
+                          onMudar={(v) => mudarParte(p.id, { valor: v })}
+                          placeholder="0,00"
+                          className={`${INPUT_TINTA} tabular-nums`}
+                        />
+                      </CampoTinta>
+                      {!(p.valor > 0) && valor > 0 && falta > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => mudarParte(p.id, { valor: falta })}
+                          className="mt-1 px-1 text-[13px] font-semibold text-ink underline underline-offset-2 hover:no-underline tabular-nums"
+                        >
+                          Usar o que falta: {formatBRL(falta)}
+                        </button>
+                      )}
+                    </div>
+                    <EscolhaDaForma
+                      id={`recibo-parte-parcelas-${p.id}`}
+                      rotulo={`Forma ${n + 1}`}
+                      forma={p.forma}
+                      parcelas={p.parcelas}
+                      valor={p.valor}
+                      onMudar={(f, parc) => mudarParte(p.id, { forma: f, parcelas: parc })}
+                    />
+                  </div>
+                );
+              })}
+              {partes.length < MAXIMO_DE_FORMAS && (
+                <button
+                  type="button"
+                  onClick={() => setPartes((atual) => [...atual, parteNova('pix')])}
+                  className="self-start h-10 px-4 rounded-full border border-ink/15 text-ink text-[14px] font-semibold hover:border-ink/40 transition-colors flex items-center gap-1.5"
+                >
+                  <Plus className="w-4 h-4" />
+                  Adicionar forma
+                </button>
+              )}
+              <div className="rounded-2xl bg-card border border-ink/10 p-4 flex items-baseline justify-between gap-3 tabular-nums">
+                <span className="text-[14px] font-semibold text-ink-soft">Total recebido</span>
+                <span className="text-[19px] font-bold text-ink">{formatBRL(somaDasPartes)}</span>
+              </div>
+              {valor > 0 && somaDasPartes > 0 && Math.abs(somaDasPartes - valor) >= 0.01 && (
+                <AvisoTinta tom="alerta" icone={AlertCircle}>
+                  A soma das formas ({formatBRL(somaDasPartes)}){' '}
+                  {somaDasPartes < valor
+                    ? `fica ${formatBRL(centavos(valor - somaDasPartes))} abaixo`
+                    : `passa ${formatBRL(centavos(somaDasPartes - valor))}`}{' '}
+                  do valor combinado ({formatBRL(valor)}). No recibo, o total é a soma.
+                </AvisoTinta>
+              )}
+            </>
           )}
         </section>
 
@@ -734,14 +1112,11 @@ export const ReciboFormPanel: React.FC<ReciboFormPanelProps> = ({
                     htmlFor={`recibo-item-qtd-${item.id}`}
                     ajuda={rotuloDaEmbalagem(produtos.find((p) => p.id === item.produtoId)) ?? undefined}
                   >
-                    <input
+                    <CampoDecimal
                       id={`recibo-item-qtd-${item.id}`}
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      inputMode="decimal"
-                      value={item.quantidade}
-                      onChange={(e) => mudarQuantidade(item, e.target.value)}
+                      casas={3}
+                      valor={item.quantidade}
+                      onMudar={(q) => mudarQuantidade(item, q)}
                       className={`${INPUT_TINTA} tabular-nums`}
                     />
                   </CampoTinta>
@@ -760,14 +1135,11 @@ export const ReciboFormPanel: React.FC<ReciboFormPanelProps> = ({
                   </CampoTinta>
                 )}
                 <CampoTinta rotulo="Valor (opcional)" htmlFor={`recibo-item-valor-${item.id}`} prefixo={prefixoReais}>
-                  <input
+                  <CampoDecimal
                     id={`recibo-item-valor-${item.id}`}
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    inputMode="decimal"
-                    value={item.valor}
-                    onChange={(e) => mudarValor(item, e.target.value)}
+                    dinheiro
+                    valor={item.valor}
+                    onMudar={(v) => mudarValor(item, v)}
                     placeholder="—"
                     className={`${INPUT_TINTA} tabular-nums`}
                   />
@@ -803,16 +1175,13 @@ export const ReciboFormPanel: React.FC<ReciboFormPanelProps> = ({
             ajuda="Sai na tabela do recibo, entre o subtotal dos itens e o total recebido."
             className="max-w-[260px]"
           >
-            <input
+            <CampoDecimal
               id="recibo-desconto"
-              type="number"
-              min="0"
-              step="0.01"
-              inputMode="decimal"
-              value={desconto}
-              onChange={(e) => {
-                setDesconto(e.target.value);
-                setErros((x) => ({ ...x, desconto: undefined }));
+              dinheiro
+              valor={desconto}
+              onMudar={(n) => {
+                setDesconto(n);
+                limparErro('desconto');
               }}
               placeholder="0,00"
               className={`${INPUT_TINTA} tabular-nums`}
@@ -825,10 +1194,10 @@ export const ReciboFormPanel: React.FC<ReciboFormPanelProps> = ({
                 <span>Subtotal</span>
                 <span>{formatBRL(subtotal)}</span>
               </div>
-              {descontoNumero > 0 && (
+              {desconto > 0 && (
                 <div className="flex justify-between text-ink-soft">
                   <span>Desconto</span>
-                  <span>− {formatBRL(descontoNumero)}</span>
+                  <span>− {formatBRL(desconto)}</span>
                 </div>
               )}
               <div className="flex justify-between pt-2 mt-1 border-t border-ink/8 text-ink font-bold">
@@ -841,50 +1210,44 @@ export const ReciboFormPanel: React.FC<ReciboFormPanelProps> = ({
           {somaDiferente && totalDosItens !== null && (
             <AvisoTinta tom="alerta" icone={AlertCircle}>
               <span>
-                {valorNumero > 0
-                  ? `O total dos itens (${formatBRL(totalDosItens)}) é diferente do valor recebido (${formatBRL(valorNumero)}). No recibo, o total é o valor recebido.`
+                {totalRecebido > 0
+                  ? `O total dos itens (${formatBRL(totalDosItens)}) é diferente do valor recebido (${formatBRL(totalRecebido)}). No recibo, o total é o valor recebido.`
                   : `O total dos itens é ${formatBRL(totalDosItens)}.`}{' '}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setValor(valorDoCampo(totalDosItens));
-                    setErros((x) => ({ ...x, valor: undefined }));
-                  }}
-                  className="font-semibold underline underline-offset-2 hover:no-underline"
-                >
-                  Usar {formatBRL(totalDosItens)} como valor recebido
-                </button>
+                {/* Em "Várias formas" o recebido é a soma delas — não há um campo para trocar. */}
+                {modo !== 'varias' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setValor(totalDosItens);
+                      limparErro('valor');
+                    }}
+                    className="font-semibold underline underline-offset-2 hover:no-underline"
+                  >
+                    Usar {formatBRL(totalDosItens)} como valor recebido
+                  </button>
+                )}
               </span>
             </AvisoTinta>
           )}
         </section>
 
-        {/* O comprovante */}
+        {/* Os comprovantes, numa lista livre */}
         <section className="flex flex-col gap-2">
-          <h3 className="font-serif-luxury text-[22px] font-semibold text-ink">Comprovante</h3>
-          {comprovanteAtual && !arquivo ? (
-            <>
-              <ComprovanteAnexado comprovante={comprovanteAtual} />
-              <div className="flex gap-2">
-                <EscolhaDeComprovante arquivo={null} onEscolher={escolherArquivo} rotulo="Trocar arquivo" />
-                <button
-                  type="button"
-                  onClick={() => setComprovanteAtual(undefined)}
-                  className="shrink-0 min-h-[52px] px-4 rounded-xl text-body font-semibold text-muted hover:text-danger hover:bg-danger-bg transition-colors"
-                >
-                  Remover
-                </button>
-              </div>
-            </>
-          ) : (
-            <EscolhaDeComprovante arquivo={arquivo} onEscolher={escolherArquivo} rotulo="Anexar foto ou PDF" />
-          )}
+          <h3 className="font-serif-luxury text-[22px] font-semibold text-ink">Comprovantes</h3>
+          <ListaDeComprovantes
+            anexados={anexados}
+            arquivos={arquivos}
+            onRemoverAnexado={(i) => setAnexados((atual) => atual.filter((_, n) => n !== i))}
+            onRemoverArquivo={(i) => setArquivos((atual) => atual.filter((_, n) => n !== i))}
+            onAdicionar={adicionarArquivos}
+            maximo={MAXIMO_DE_COMPROVANTES}
+          />
           <p className="px-1 text-[13px] text-ink-soft leading-snug">
-            Opcional. A captura do Pix ou o papel da maquininha — entra como página anexa no PDF do
-            recibo{quoteNumero ? ' e no do orçamento' : ''}.
+            Opcional. A captura do Pix, o papel da maquininha — quantos houver, um para cada forma de
+            pagamento se ela pagou em mais de uma. Cada um entra como página anexa no PDF do recibo
+            {quoteNumero ? ' e no do orçamento' : ''}.
           </p>
         </section>
-
       </form>
     </SidePanel>
   );

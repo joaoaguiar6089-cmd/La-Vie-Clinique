@@ -19,6 +19,7 @@ import { AvisoTinta, CampoTinta, INPUT_TINTA, Interruptor } from '../common/Tint
 import { OrcamentoEmEdicao, fromDateInput, toDateInput } from './useOrcamentoEmEdicao';
 import { OpcaoLigavel, PrefixoReais, TituloDeSecao } from './PecasDoOrcamento';
 import { ListaSuspensa } from '../common/ListaSuspensa';
+import { CampoDecimal } from '../common/CampoDecimal';
 
 /*
   As partes do formulário de orçamento — a paciente e as datas, os itens com o desconto, e o
@@ -303,14 +304,11 @@ export const TotaisDoOrcamento: React.FC<{ orc: OrcamentoEmEdicao; clinic: Clini
                 sufixo={<span className="text-[14px] font-semibold text-ink-soft">%</span>}
                 className="w-36"
               >
-                <input
+                <CampoDecimal
                   id="orcamento-desconto-combinado"
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="0.5"
-                  value={orc.descontoCombinadoPercentual}
-                  onChange={(e) => orc.setDescontoCombinadoPercentual(Number(e.target.value) || 0)}
+                  valor={orc.descontoCombinadoPercentual}
+                  onMudar={(n) => orc.setDescontoCombinadoPercentual(Math.min(100, Math.max(0, n)))}
+                  placeholder="0"
                   className={`${INPUT_TINTA} tabular-nums`}
                 />
               </CampoTinta>
@@ -384,6 +382,8 @@ export const FormasDePagamentoDoOrcamento: React.FC<{ orc: OrcamentoEmEdicao }> 
             opcao={opcao}
             valorFinal={resultado?.valorFinal ?? 0}
             parcela={resultado?.parcela ?? null}
+            entrada={resultado?.entrada ?? 0}
+            restante={resultado?.restante ?? resultado?.valorFinal ?? 0}
             principal={index === 0}
             podeRemover={orc.opcoesPagamento.length > 1}
             onChange={orc.updateOpcaoPagamento}
@@ -433,15 +433,11 @@ export const ParcelamentoSemCartao: React.FC<{ orc: OrcamentoEmEdicao }> = ({ or
               htmlFor="orcamento-parcelamento-entrada"
               prefixo={<PrefixoReais />}
             >
-              <input
+              <CampoDecimal
                 id="orcamento-parcelamento-entrada"
-                type="number"
-                min="0"
-                step="0.01"
-                inputMode="decimal"
-                value={p.entrada ?? ''}
-                onChange={(e) => {
-                  const valor = Number(String(e.target.value).replace(',', '.'));
+                dinheiro
+                valor={p.entrada}
+                onMudar={(valor) => {
                   orc.setParcelamento({ ...p, entrada: valor > 0 ? valor : undefined });
                   orc.setErrors((x) => ({ ...x, parcelamento: '' }));
                 }}

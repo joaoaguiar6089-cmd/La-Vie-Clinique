@@ -5,6 +5,7 @@ import {
   QuoteItem,
   QuoteParcelamento,
   QuotePayment,
+  QuotePaymentOption,
   QuoteRecebimento,
   QuoteStatus,
 } from "../types";
@@ -89,8 +90,14 @@ export interface QuotePaymentOptionResult {
   /** totalBruto já com o desconto desta opção aplicado — o que essa forma efetivamente cobra. */
   valorFinal: number;
   descontoValor: number;
+  /** Só no cartão com entrada: o que se paga antes, por Pix ou dinheiro. 0 quando não há. */
+  entrada: number;
+  /** Como a entrada é paga — só quando há entrada. */
+  formaDaEntrada?: 'pix' | 'dinheiro';
+  /** O que fica para a forma em si: valorFinal − entrada. Sem entrada, é o próprio valorFinal. */
+  restante: number;
   parcelas: number; // 1 quando não é cartão ou não foi parcelado
-  parcela: number | null; // valorFinal / parcelas, só quando parcelas > 1
+  parcela: number | null; // restante / parcelas, só quando parcelas > 1
   /**
    * Primeira parcela que pode carregar juros da operadora, ou null quando todas as
    * parcelas escolhidas estão dentro do limite sem juros. O valor da parcela continua
@@ -152,15 +159,30 @@ export const calcularOrcamento = (input: QuoteCalcInput): QuoteTotals => {
       const pct = opcao.temDesconto ? percentualValido(opcao.descontoPercentual) : 0;
       const descontoValor = round2((totalBruto * pct) / 100);
       const valorFinal = round2(totalBruto - descontoValor);
+      // A entrada sai do valor já com o desconto da forma, e nunca passa dele
+      const entrada =
+        opcao.forma === "cartao" && isPositive(opcao.entrada) ? Math.min(round2(opcao.entrada), valorFinal) : 0;
+      const restante = round2(valorFinal - entrada);
       const parcelas = opcao.forma === "cartao" ? Math.max(1, Math.round(opcao.parcelas ?? 1)) : 1;
-      const parcela = parcelas > 1 ? round2(valorFinal / parcelas) : null;
+      const parcela = parcelas > 1 ? round2(restante / parcelas) : null;
       const semJuros = opcao.parcelasSemJuros;
       const parcelasComJurosAPartir =
         opcao.forma === "cartao" && typeof semJuros === "number" && parcelas > semJuros
           ? semJuros + 1
           : null;
 
-      return { id: opcao.id, forma: opcao.forma, valorFinal, descontoValor, parcelas, parcela, parcelasComJurosAPartir };
+      return {
+        id: opcao.id,
+        forma: opcao.forma,
+        valorFinal,
+        descontoValor,
+        entrada,
+        formaDaEntrada: entrada > 0 ? opcao.formaDaEntrada || "pix" : undefined,
+        restante,
+        parcelas,
+        parcela,
+        parcelasComJurosAPartir,
+      };
     }
   );
 
@@ -177,6 +199,51 @@ export const calcularOrcamento = (input: QuoteCalcInput): QuoteTotals => {
     total,
     descontoEfetivoPercentual,
   };
+};
+
+/** "no Pix", "em dinheiro" — a forma da entrada no meio da frase. */
+export const ENTRADA_NA_FORMA: Record<"pix" | "dinheiro", string> = { pix: "no Pix", dinheiro: "em dinheiro" };
+
+const brlDaForma = (valor: number): string =>
+  valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+/**
+ * Como uma forma de pagamento aceita aparece para a cliente — no PDF, no link e no resumo do
+ * formulário: o nome ("Cartão de crédito, 5×"), as notas ("entrada de R$ 1.000,00 no Pix",
+ * "10% de desconto", "sem juros até 6×") e o valor.
+ *
+ * O valor vem num texto só — "R$ 1.000,00 + 5 × R$ 450,00" —, com espaços inseparáveis: o
+ * html2canvas posiciona cada pedaço de texto à parte e encavalava os pedaços (ver `valorDoParcelado`).
+ */
+export const descricaoDaFormaDePagamento = (
+  resultado: QuotePaymentOptionResult,
+  opcao?: Pick<QuotePaymentOption, "temDesconto" | "descontoPercentual">
+): { rotulo: string; notas: string[]; valor: string } => {
+  const rotulo =
+    resultado.forma === "cartao" && resultado.parcelas > 1
+      ? `${NOME_FORMA_PAGAMENTO[resultado.forma]}, ${resultado.parcelas}×`
+      : NOME_FORMA_PAGAMENTO[resultado.forma];
+  const notas = [
+    resultado.entrada > 0
+      ? `entrada de ${brlDaForma(resultado.entrada)} ${ENTRADA_NA_FORMA[resultado.formaDaEntrada || "pix"]}, ` +
+        `o restante no cartão`
+      : null,
+    opcao?.temDesconto && resultado.descontoValor > 0 ? `${opcao.descontoPercentual}% de desconto` : null,
+    resultado.parcelasComJurosAPartir ? `sem juros até ${resultado.parcelasComJurosAPartir - 1}×` : null,
+  ].filter((n): n is string => !!n);
+
+  const doCartao =
+    resultado.parcela !== null
+      ? `${resultado.parcelas}\u00a0×\u00a0${brlDaForma(resultado.parcela)}`
+      : brlDaForma(resultado.restante);
+  const valor =
+    resultado.entrada > 0
+      ? `${brlDaForma(resultado.entrada)} +\u00a0${doCartao}`
+      : resultado.parcela !== null
+      ? `${resultado.parcelas} × ${brlDaForma(resultado.parcela)}`
+      : brlDaForma(resultado.valorFinal);
+
+  return { rotulo, notas, valor };
 };
 
 /**

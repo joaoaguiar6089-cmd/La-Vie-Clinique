@@ -392,7 +392,15 @@ export const QuoteFormModal: React.FC<QuoteFormModalProps> = ({
                     {opcaoPrincipal && principal && (
                       <span className="block text-[13px] text-ink-soft">
                         {NOME_FORMA_PAGAMENTO[opcaoPrincipal.forma]}
-                        {principal.parcela ? ` · ${principal.parcelas}× de ${formatBRL(principal.parcela)}` : ''}
+                        {principal.entrada > 0
+                          ? ` · entrada de ${formatBRL(principal.entrada)} + ${
+                              principal.parcela
+                                ? `${principal.parcelas}× de ${formatBRL(principal.parcela)}`
+                                : formatBRL(principal.restante)
+                            }`
+                          : principal.parcela
+                          ? ` · ${principal.parcelas}× de ${formatBRL(principal.parcela)}`
+                          : ''}
                       </span>
                     )}
                     {orc.planoDoParcelamento && (

@@ -33,6 +33,7 @@ import {
   caixaLida,
   custoDaLinha,
   linhaDoProduto,
+  numeroValido,
   linhasParaGravar,
   linhasSemValor,
   margemUnitaria,
@@ -48,8 +49,11 @@ import {
   rotuloDaEmbalagem,
   tirarConsumoDoItem,
   totaisDosMateriais,
+  unitarioPeloTotal,
+  valorClienteDaLinha,
   valoresPorUnidadeDaCaixa,
 } from '../src/utils/estoque';
+import { lerNumeroBR, mostrarNumeroBR } from '../src/utils/numeroDigitado';
 
 let falhas = 0;
 const ok = (nome: string, condicao: boolean, extra = '') => {
@@ -431,6 +435,64 @@ ok(
     fotosSessao: { 0: { url: 'https://x/1.jpg' }, 1: { url: 'https://x/2.jpg' } } as unknown as FotoDaSessao[],
   }).length === 2
 );
+
+// ---- Calculadora inversa: o total digitado vira o preço por unidade ----
+console.log('== calculadora inversa e números digitados');
+{
+  const porMl = unitarioPeloTotal(3250, 60);
+  ok('R$ 3.250 em 60 ml dá R$ 54,1667 por ml', mostrarNumeroBR(porMl, 4) === '54,1667', mostrarNumeroBR(porMl, 4));
+  ok(
+    'a linha de 60 ml volta a dar exatamente R$ 3.250,00',
+    valorClienteDaLinha({ quantidade: 60, valorCliente: porMl }) === 3250
+  );
+  ok(
+    'por frasco de 10 ml (6 frascos) também fecha em R$ 3.250,00',
+    valorClienteDaLinha({ quantidade: 6, valorCliente: unitarioPeloTotal(3250, 6) }) === 3250
+  );
+  ok(
+    '7 unidades por R$ 3.250 não escorregam um centavo',
+    valorClienteDaLinha({ quantidade: 7, valorCliente: unitarioPeloTotal(3250, 7) }) === 3250
+  );
+  ok('sem quantidade não há o que dividir', unitarioPeloTotal(3250, 0) === 0);
+  ok('total digitado com vírgula é lido', unitarioPeloTotal('3.250,00', '60') === porMl);
+  const linhaDoConsumo = aplicarConsumoNoItem(
+    {
+      id: 'glutea',
+      procedureId: 'glutea',
+      categoria: 'Corporal',
+      titulo: 'Harmonização glútea',
+      valorTabela: 0,
+      temDesconto: false,
+      maisDeUmaSessao: false,
+      sessoes: 1,
+      detalhes: [],
+    } as QuoteItem,
+    [{ produtoId: 'ah', nome: 'Ácido hialurônico', unidade: 'ml', quantidade: 60, custoUnitario: 20, valorCliente: porMl }]
+  );
+  ok('o item por consumo soma R$ 3.250,00', linhaDoConsumo.valorTabela === 3250, String(linhaDoConsumo.valorTabela));
+}
+{
+  const casos: [string, number, boolean?][] = [
+    ['3.250,00', 3250],
+    ['54,17', 54.17],
+    ['0,0035', 0.0035],
+    ['3250', 3250],
+    ['1.5', 1.5],
+    ['1.234.567', 1234567],
+    ['R$ 3.250,00', 3250],
+    ['3.250', 3250, true],
+    ['3.250', 3.25],
+    ['', 0],
+    ['abc', 0],
+  ];
+  casos.forEach(([texto, esperado, dinheiro]) => {
+    const lido = lerNumeroBR(texto, { dinheiro: !!dinheiro });
+    ok(`"${texto}"${dinheiro ? ' (dinheiro)' : ''} é lido como ${esperado}`, lido === esperado, String(lido));
+  });
+  ok('numeroValido lê "3.250,00"', numeroValido('3.250,00') === 3250);
+  ok('dinheiro aparece com milhar e duas casas', mostrarNumeroBR(3250, 2, { dinheiro: true }) === '3.250,00');
+  ok('quantidade aparece sem zeros inúteis', mostrarNumeroBR(2.5, 3) === '2,5');
+}
 
 console.log(falhas === 0 ? '\nTUDO OK' : `\n${falhas} FALHA(S)`);
 process.exit(falhas === 0 ? 0 : 1);

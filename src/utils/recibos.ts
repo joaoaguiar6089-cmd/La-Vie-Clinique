@@ -1,4 +1,13 @@
-import { ClinicProfile, FormaDoRecibo, Quote, Recibo, ReciboClinica, ReciboItem } from '../types';
+import {
+  ClinicProfile,
+  FormaDoRecibo,
+  PagamentoDoRecibo,
+  Quote,
+  QuoteComprovante,
+  Recibo,
+  ReciboClinica,
+  ReciboItem,
+} from '../types';
 import { formatBRL, formatCpf } from './formatters';
 import { calcularOrcamento, itemEhProduto, itemQuantidade, itemSessoes, itemValorFinal } from './quoteCalc';
 import { quantidadeDoProduto } from './estoque';
@@ -31,11 +40,70 @@ export const PARCELAS_MAXIMAS = 12;
 export const parcelasDoRecibo = (r: Pick<Recibo, 'forma' | 'parcelas'>): number =>
   r.forma === 'credito' ? Math.min(PARCELAS_MAXIMAS, Math.max(1, Math.round(r.parcelas || 1))) : 1;
 
-/** "Crédito 3×", "Crédito à vista", "Pix". */
-export const rotuloCurtoDoPagamento = (r: Pick<Recibo, 'forma' | 'parcelas'>): string => {
-  if (r.forma !== 'credito') return NOME_CURTO_DA_FORMA[r.forma];
-  const n = parcelasDoRecibo(r);
+const FORMAS_DO_RECIBO: FormaDoRecibo[] = ['pix', 'debito', 'credito', 'dinheiro'];
+
+/**
+ * As partes de como a cliente pagou. O recibo pago numa forma só (todos os antigos) vira uma parte
+ * com a forma, o valor e as parcelas dele — assim quem lê não precisa saber dos dois formatos.
+ */
+export const partesDoPagamento = (
+  r: Pick<Recibo, 'forma' | 'parcelas' | 'valor'> & Partial<Pick<Recibo, 'pagamentos'>>
+): PagamentoDoRecibo[] => {
+  const partes = (r.pagamentos || []).filter((p) => p && p.valor > 0);
+  if (partes.length > 0) return partes;
+  return [
+    { id: 'unica', forma: r.forma, valor: r.valor, parcelas: r.forma === 'credito' ? r.parcelas : undefined },
+  ];
+};
+
+/** A cliente pagou em mais de uma forma neste recibo. */
+export const pagoEmVariasFormas = (r: Partial<Pick<Recibo, 'pagamentos'>>): boolean =>
+  (r.pagamentos || []).filter((p) => p && p.valor > 0).length > 1;
+
+/** Os comprovantes do recibo — a lista, ou o comprovante único dos recibos de antes dela. */
+export const comprovantesDoRecibo = (
+  r: Partial<Pick<Recibo, 'comprovantes' | 'comprovante'>>
+): QuoteComprovante[] => {
+  if (Array.isArray(r.comprovantes)) return r.comprovantes.filter((c) => c && c.url);
+  return r.comprovante?.url ? [r.comprovante] : [];
+};
+
+/** "Crédito 3×", "Crédito à vista", "Pix" — de uma forma só. */
+const rotuloCurtoDaForma = (p: Pick<PagamentoDoRecibo, 'forma' | 'parcelas'>): string => {
+  if (p.forma !== 'credito') return NOME_CURTO_DA_FORMA[p.forma];
+  const n = parcelasDoRecibo(p);
   return n > 1 ? `Crédito ${n}×` : 'Crédito à vista';
+};
+
+/** "Crédito 3×", "Pix" — e, pago em mais de uma forma, "Pix + Crédito 5×". */
+export const rotuloCurtoDoPagamento = (
+  r: Pick<Recibo, 'forma' | 'parcelas'> & Partial<Pick<Recibo, 'pagamentos'>>
+): string => {
+  const partes = (r.pagamentos || []).filter((p) => p && p.valor > 0);
+  if (partes.length > 1) return partes.map(rotuloCurtoDaForma).join(' + ');
+  return rotuloCurtoDaForma(r);
+};
+
+/**
+ * As linhas do "Como foi pago" do PDF, para o recibo pago em mais de uma forma: "Entrada · Pix",
+ * "Restante · Cartão de crédito, 5× de R$ 450,00", cada uma com o valor dela.
+ */
+export const linhasDoPagamento = (
+  r: Pick<Recibo, 'forma' | 'parcelas' | 'valor'> & Partial<Pick<Recibo, 'pagamentos'>>
+): { rotulo: string; valor: number }[] => {
+  const partes = partesDoPagamento(r);
+  const comEntrada = partes.some((p) => p.entrada);
+  return partes.map((p) => {
+    const n = parcelasDoRecibo(p);
+    const forma =
+      p.forma === 'credito'
+        ? n > 1
+          ? `${NOME_FORMA_DO_RECIBO.credito}, ${n}× de ${formatBRL(p.valor / n)}`
+          : `${NOME_FORMA_DO_RECIBO.credito} à vista`
+        : NOME_FORMA_DO_RECIBO[p.forma];
+    const etapa = p.entrada ? 'Entrada' : comEntrada ? 'Restante' : null;
+    return { rotulo: etapa ? `${etapa} · ${forma}` : forma, valor: p.valor };
+  });
 };
 
 /**
@@ -315,11 +383,15 @@ export const itensDoOrcamento = (quote: Pick<Quote, 'itens'>): ReciboItem[] =>
 export interface PagamentoSugerido {
   id: string;
   rotulo: string;
+  /** A forma do pagamento — no cartão com entrada, a do restante (o crédito). */
   forma: FormaDoRecibo;
   parcelas: number;
+  /** O total desta forma, entrada inclusive. */
   valor: number;
   /** O que o orçamento abateu da soma dos itens nesta forma: plano combinado + o desconto dela. */
   desconto: number;
+  /** Cartão com entrada: quanto e como foi a entrada — o recibo abre em "Entrada + restante". */
+  entrada?: { valor: number; forma: FormaDoRecibo };
 }
 
 /**
@@ -336,13 +408,18 @@ export const pagamentosSugeridos = (quote: Quote): PagamentoSugerido[] => {
   return totais.opcoesPagamento.map((o) => {
     const forma: FormaDoRecibo = o.forma === 'cartao' ? 'credito' : o.forma;
     const parcelas = forma === 'credito' ? o.parcelas : 1;
+    const entrada = o.entrada > 0 ? { valor: o.entrada, forma: (o.formaDaEntrada || 'pix') as FormaDoRecibo } : undefined;
+    const nome = rotuloCurtoDoPagamento({ forma, parcelas });
     return {
       id: o.id,
       forma,
       parcelas,
       valor: o.valorFinal,
       desconto: centavos(totais.descontoCombinadoValor + o.descontoValor),
-      rotulo: `${rotuloCurtoDoPagamento({ forma, parcelas })} · ${formatBRL(o.valorFinal)}`,
+      entrada,
+      rotulo: entrada
+        ? `Entrada ${NOME_CURTO_DA_FORMA[entrada.forma]} + ${nome} · ${formatBRL(o.valorFinal)}`
+        : `${nome} · ${formatBRL(o.valorFinal)}`,
     };
   });
 };
@@ -374,9 +451,21 @@ export const normalizarRecibo = (bruto: Partial<Recibo> & { id: string }): Recib
   sequencia: Number(bruto.sequencia) || 0,
   dataPagamento: String(bruto.dataPagamento || '').slice(0, 10),
   valor: Number(bruto.valor) || 0,
-  forma: (['pix', 'debito', 'credito', 'dinheiro'] as const).includes(bruto.forma as FormaDoRecibo)
-    ? (bruto.forma as FormaDoRecibo)
-    : 'pix',
+  forma: FORMAS_DO_RECIBO.includes(bruto.forma as FormaDoRecibo) ? (bruto.forma as FormaDoRecibo) : 'pix',
+  pagamentos: Array.isArray(bruto.pagamentos)
+    ? bruto.pagamentos
+        .filter((p) => p && typeof p === 'object' && Number(p.valor) > 0)
+        .map((p, n) => ({
+          id: String(p.id || `parte-${n}`),
+          forma: FORMAS_DO_RECIBO.includes(p.forma) ? p.forma : 'pix',
+          valor: Number(p.valor),
+          parcelas: p.forma === 'credito' && Number(p.parcelas) > 1 ? Math.round(Number(p.parcelas)) : undefined,
+          entrada: p.entrada ? true : undefined,
+        }))
+    : undefined,
+  comprovantes: Array.isArray(bruto.comprovantes)
+    ? bruto.comprovantes.filter((c) => c && typeof c === 'object' && typeof c.url === 'string' && c.url)
+    : undefined,
   pacienteNome: String(bruto.pacienteNome || ''),
   itens: Array.isArray(bruto.itens)
     ? bruto.itens

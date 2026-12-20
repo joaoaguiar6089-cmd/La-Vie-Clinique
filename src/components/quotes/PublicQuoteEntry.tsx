@@ -22,7 +22,7 @@ import {
   itemSessoes,
   itemTemDescontoVisivel,
   itemValorFinal,
-  NOME_FORMA_PAGAMENTO,
+  descricaoDaFormaDePagamento,
   progressoDoParcelamento,
   recebidoDoParcelado,
   valorDoParcelado,
@@ -331,18 +331,7 @@ export const PublicQuoteEntry: React.FC = () => {
 
           {totais.opcoesPagamento.map((resultado, i) => {
             const opcao = quote.pagamento.opcoes.find((o) => o.id === resultado.id);
-            const rotulo =
-              resultado.forma === 'cartao' && resultado.parcelas > 1
-                ? `${NOME_FORMA_PAGAMENTO[resultado.forma]}, ${resultado.parcelas}×`
-                : NOME_FORMA_PAGAMENTO[resultado.forma];
-            const notas = [
-              opcao?.temDesconto && resultado.descontoValor > 0
-                ? `${opcao.descontoPercentual}% de desconto`
-                : null,
-              resultado.parcelasComJurosAPartir
-                ? `sem juros até ${resultado.parcelasComJurosAPartir - 1}×`
-                : null,
-            ].filter(Boolean);
+            const { rotulo, notas, valor } = descricaoDaFormaDePagamento(resultado, opcao);
 
             return (
               <div
@@ -357,11 +346,7 @@ export const PublicQuoteEntry: React.FC = () => {
                     </span>
                   )}
                 </span>
-                <span className="font-semibold tabular-nums shrink-0">
-                  {resultado.parcela !== null
-                    ? `${resultado.parcelas} × ${formatBRL(resultado.parcela)}`
-                    : formatBRL(resultado.valorFinal)}
-                </span>
+                <span className="font-semibold tabular-nums text-right">{valor}</span>
               </div>
             );
           })}

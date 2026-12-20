@@ -162,12 +162,20 @@ export const montarItemDoProduto = (
 /**
  * O item de produto com outra quantidade ou outro valor unitário — o total da linha
  * (`valorTabela`) é refeito na mesma hora, e o desconto do item continua valendo sobre ele.
+ *
+ * Com `total`, a conta é a inversa: quem vendeu 60 ml por R$ 3.250,00 digita o total, e o valor
+ * de uma unidade sai da divisão, sem arredondar — o total da linha continua sendo o digitado.
  */
 export const ajustarItemDoProduto = (
   item: QuoteItem,
-  mudanca: { quantidade?: number; valorUnitario?: number }
+  mudanca: { quantidade?: number; valorUnitario?: number; total?: number }
 ): QuoteItem => {
   const quantidade = mudanca.quantidade ?? item.quantidade ?? 1;
+  if (mudanca.total !== undefined) {
+    const total = positivo(mudanca.total);
+    const unidades = positivo(quantidade) || 1;
+    return { ...item, quantidade, valorUnitario: total / unidades, valorTabela: centavos(total) };
+  }
   const valorUnitario = mudanca.valorUnitario ?? item.valorUnitario ?? 0;
   return {
     ...item,

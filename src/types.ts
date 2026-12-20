@@ -796,6 +796,14 @@ export interface QuotePaymentOption {
   parcelasSemJuros?: number; // Até qual parcela a operadora não cobra juros; acima disso o PDF avisa
   temDesconto: boolean;
   descontoPercentual?: number; // Abate do valor desta opção
+  /**
+   * Só no cartão: a **entrada** combinada, em reais, paga antes por Pix ou dinheiro — o cartão fica
+   * com o restante ("Entrada de R$ 1.000,00 + 5× de R$ 450,00 no cartão"). Informativo: sai no PDF
+   * e no link, e não muda status nem recebimentos (isso é do parcelado sem cartão).
+   */
+  entrada?: number;
+  /** Como a entrada é paga. Ausente = Pix. */
+  formaDaEntrada?: 'pix' | 'dinheiro';
 }
 
 /**
@@ -1013,6 +1021,20 @@ export interface ReciboItem {
 }
 
 /**
+ * Uma parte de como a cliente pagou, quando ela pagou em mais de uma forma no mesmo recibo — a
+ * entrada no Pix e o restante no crédito em 5×, ou metade no débito e metade em dinheiro.
+ */
+export interface PagamentoDoRecibo {
+  id: string;
+  forma: FormaDoRecibo;
+  valor: number; // Em reais
+  /** Só no crédito: 1 (ou ausente) é à vista; acima de 1, parcelado em tantas vezes. */
+  parcelas?: number;
+  /** Esta parte é a entrada — a primeira do "entrada + restante". */
+  entrada?: boolean;
+}
+
+/**
  * Em que ponto do parcelamento sem cartão este recibo entrou — "Entrada (1 de 6)", "Parcela 3 de 5"
  * — e quanto ficou faltando depois dele. Retrato do momento da emissão: é o que a cliente recebeu.
  */
@@ -1040,10 +1062,17 @@ export interface Recibo extends MarcaDeArquivo {
   ano: number;
   sequencia: number;
   dataPagamento: string; // YYYY-MM-DD — o dia em que o dinheiro entrou
-  valor: number; // Em reais
+  valor: number; // Em reais — o total recebido; com várias formas, a soma delas
+  /** A forma — com várias, a da primeira parte (as listas mostram `rotuloCurtoDoPagamento`). */
   forma: FormaDoRecibo;
   /** Só no crédito: 1 (ou ausente) é à vista; acima de 1, parcelado em tantas vezes. */
   parcelas?: number;
+  /**
+   * Presente quando a cliente pagou em **mais de uma forma** — entrada + restante, ou várias. A
+   * soma é o `valor`. Com uma forma só, ausente: `forma`, `parcelas` e `valor` dizem tudo. Ler por
+   * `partesDoPagamento()`.
+   */
+  pagamentos?: PagamentoDoRecibo[];
   pacienteId?: string; // Ausente quando a cliente não tem cadastro
   pacienteNome: string;
   pacienteCpf?: string; // Só os dígitos
@@ -1068,7 +1097,13 @@ export interface Recibo extends MarcaDeArquivo {
   quoteNumero?: string;
   /** Recibo de um orçamento parcelado sem cartão: qual pagamento é este e o saldo depois dele. */
   parcelaDoOrcamento?: ReciboParcela;
-  /** Foto ou PDF do comprovante (Pix, maquininha). Entra como folha anexa no fim do PDF. */
+  /**
+   * Fotos ou PDFs dos comprovantes (o Pix da entrada, o papel da maquininha) — uma lista livre,
+   * sem ligar cada arquivo a uma forma. Cada um entra como folha anexa no fim do PDF. Ler por
+   * `comprovantesDoRecibo()`.
+   */
+  comprovantes?: QuoteComprovante[];
+  /** Legado: o comprovante único, de antes da lista. Só é lido; o recibo salvo de novo usa a lista. */
   comprovante?: QuoteComprovante;
   clinica: ReciboClinica;
   createdAt: string;

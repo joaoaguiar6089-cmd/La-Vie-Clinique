@@ -6,7 +6,7 @@ import {
   subscribeToRecibos,
 } from '../../services/databaseService';
 import { apagarComprovante } from '../../services/comprovantes';
-import { recibosDoOrcamento } from '../../utils/recibos';
+import { comprovantesDoRecibo, recibosDoOrcamento } from '../../utils/recibos';
 import { ConfirmDialog, ConfirmRequest, aviso } from '../ConfirmDialog';
 import { ReciboFormPanel } from './ReciboFormPanel';
 import { ReciboPreviewModal } from './ReciboPreviewModal';
@@ -115,22 +115,29 @@ export const RecibosProvider: React.FC<{
     async (quoteId: string) => {
       const doQuote = recibosDoOrcamento(recibos, quoteId);
       await Promise.all(doQuote.map((r) => excluirRecibo(r.id)));
-      doQuote.forEach((r) => void apagarComprovante(r.comprovante));
+      doQuote.forEach((r) => comprovantesDoRecibo(r).forEach((c) => void apagarComprovante(c)));
     },
     [recibos]
   );
 
   const pedirExclusao = useCallback((recibo: Recibo) => {
+    const anexos = comprovantesDoRecibo(recibo);
     setConfirmacao({
       titulo: `Excluir o recibo Nº ${recibo.numero}?`,
       mensagem:
-        `Recibo de ${recibo.pacienteNome}.\n\nO documento${recibo.comprovante ? ' e o comprovante anexo são apagados' : ' é apagado'} ` +
+        `Recibo de ${recibo.pacienteNome}.\n\nO documento${
+          anexos.length > 1
+            ? ` e os ${anexos.length} comprovantes anexos são apagados`
+            : anexos.length === 1
+              ? ' e o comprovante anexo são apagados'
+              : ' é apagado'
+        } ` +
         'e o número não volta a ser usado. Se a cliente já recebeu o PDF, ele continua com ela.',
       textoConfirmar: 'Excluir recibo',
       onConfirmar: async () => {
         try {
           await excluirRecibo(recibo.id);
-          void apagarComprovante(recibo.comprovante);
+          anexos.forEach((c) => void apagarComprovante(c));
           setPreviaId((atual) => (atual === recibo.id ? null : atual));
           if (recibo.quoteId) {
             sincronizarOrcamento(recibo.quoteId, (lista) => lista.filter((r) => r.id !== recibo.id));

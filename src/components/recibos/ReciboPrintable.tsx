@@ -28,6 +28,8 @@ import {
   NOME_FORMA_DO_RECIBO,
   comMaiuscula,
   condicaoDoPagamento,
+  linhasDoPagamento,
+  pagoEmVariasFormas,
   saldoDoRecibo,
   cpfLegivel,
   dataPorExtenso,
@@ -322,39 +324,79 @@ const OQueFoiPago: React.FC<{ recibo: Recibo; densidade: Densidade }> = ({ recib
   );
 };
 
-/** A grade de dados do pagamento — data, forma, condição, o orçamento de origem e o comprovante. */
-const Detalhes: React.FC<{ recibo: Recibo; paginaDoComprovante?: number }> = ({
+/**
+ * A grade de dados do pagamento — data, forma, condição, o orçamento de origem e os comprovantes.
+ *
+ * Pago em mais de uma forma, a forma e a condição dão lugar ao bloco "Como foi pago", em largura
+ * inteira, com uma linha por forma e o valor de cada uma ("Entrada · Pix … R$ 1.000,00").
+ */
+const Detalhes: React.FC<{ recibo: Recibo; paginasDosComprovantes?: [number, number] }> = ({
   recibo,
-  paginaDoComprovante,
+  paginasDosComprovantes,
 }) => {
+  const varias = pagoEmVariasFormas(recibo);
   const celulas: { rotulo: string; valor: string }[] = [
     { rotulo: 'Data do pagamento', valor: dataCurta(recibo.dataPagamento) },
-    { rotulo: 'Forma de pagamento', valor: NOME_FORMA_DO_RECIBO[recibo.forma] },
-    { rotulo: 'Condição', valor: condicaoDoPagamento(recibo) },
   ];
+  if (!varias) {
+    celulas.push(
+      { rotulo: 'Forma de pagamento', valor: NOME_FORMA_DO_RECIBO[recibo.forma] },
+      { rotulo: 'Condição', valor: condicaoDoPagamento(recibo) }
+    );
+  } else if (recibo.parcelaDoOrcamento) {
+    celulas.push({ rotulo: 'Condição', valor: condicaoDoPagamento(recibo) });
+  }
   const saldo = saldoDoRecibo(recibo);
   if (saldo) celulas.push({ rotulo: 'Saldo do orçamento', valor: semQuebra(saldo) });
   if (recibo.quoteNumero) celulas.push({ rotulo: 'Orçamento', valor: semQuebra(`Nº ${recibo.quoteNumero}`) });
-  if (paginaDoComprovante) celulas.push({ rotulo: 'Comprovante', valor: `Anexo na página ${paginaDoComprovante}` });
+  if (paginasDosComprovantes) {
+    const [primeira, ultima] = paginasDosComprovantes;
+    celulas.push({
+      rotulo: ultima > primeira ? 'Comprovantes' : 'Comprovante',
+      valor: ultima > primeira ? `Anexos nas páginas ${primeira} a ${ultima}` : `Anexo na página ${primeira}`,
+    });
+  }
 
   return (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: `repeat(${celulas.length}, minmax(0, 1fr))`,
-        gap: 18,
-        paddingTop: 16,
-        borderTop: `1px solid ${HAIRLINE}`,
-        flexShrink: 0,
-        marginTop: 4,
-      }}
-    >
-      {celulas.map((c) => (
-        <div key={c.rotulo}>
-          <div style={{ ...rotuloPequeno, fontSize: 8, marginBottom: 6 }}>{c.rotulo}</div>
-          <div style={{ fontSize: 11, color: PRETO, lineHeight: 1.4 }}>{c.valor}</div>
+    <div style={{ flexShrink: 0, marginTop: 4, paddingTop: 16, borderTop: `1px solid ${HAIRLINE}` }}>
+      {varias && (
+        <div style={{ marginBottom: 14 }}>
+          <div style={{ ...rotuloPequeno, fontSize: 8, marginBottom: 6 }}>Como foi pago</div>
+          {linhasDoPagamento(recibo).map((linha, i) => (
+            <div
+              key={i}
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'baseline',
+                gap: 16,
+                fontSize: 11,
+                color: PRETO,
+                lineHeight: 1.4,
+                padding: '4px 0',
+                borderTop: i === 0 ? 'none' : `1px solid ${HAIRLINE}`,
+              }}
+            >
+              <span>{linha.rotulo}</span>
+              <span style={{ whiteSpace: 'nowrap', fontWeight: 600 }}>{formatBRL(linha.valor)}</span>
+            </div>
+          ))}
         </div>
-      ))}
+      )}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: `repeat(${celulas.length}, minmax(0, 1fr))`,
+          gap: 18,
+        }}
+      >
+        {celulas.map((c) => (
+          <div key={c.rotulo}>
+            <div style={{ ...rotuloPequeno, fontSize: 8, marginBottom: 6 }}>{c.rotulo}</div>
+            <div style={{ fontSize: 11, color: PRETO, lineHeight: 1.4 }}>{c.valor}</div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 };
@@ -431,16 +473,19 @@ const Rodape: React.FC<{ recibo: Recibo }> = ({ recibo }) => {
 
 interface PaginasDoReciboProps {
   recibo: Recibo;
-  /** Folhas do comprovante já baixadas (`usePaginasDoComprovante`), uma página cada no fim. */
-  folhasDoComprovante?: PaginaDoComprovante[];
+  /**
+   * As folhas de cada comprovante já baixado (`useComprovantesDosRecibos`), na ordem da lista —
+   * uma página cada no fim. Comprovante que não carregou fica de fora (a prévia avisa).
+   */
+  comprovantes?: PaginaDoComprovante[][];
   /** Número da primeira página — no PDF do orçamento, o recibo vem depois das páginas dele. */
   numeroInicial?: number;
   /** Total do arquivo inteiro, para o "N/total". Ausente: só as páginas deste recibo. */
   totalDePaginas?: number;
 }
 
-/** Quantas páginas um recibo ocupa: a dele e uma por folha do comprovante. */
-export const paginasDoRecibo = (folhasDoComprovante: number): number => 1 + folhasDoComprovante;
+/** Quantas páginas um recibo ocupa: a dele e uma por folha de cada comprovante. */
+export const paginasDoRecibo = (folhasDosComprovantes: number): number => 1 + folhasDosComprovantes;
 
 /**
  * A nota de recibo em folhas A4 — a página do recibo e, depois, uma por folha do comprovante.
@@ -459,10 +504,15 @@ export const PaginasDoRecibo: React.FC<PaginasDoReciboProps> = (props) => {
 
 const PaginasDoReciboMedidas: React.FC<PaginasDoReciboProps> = ({
   recibo,
-  folhasDoComprovante = [],
+  comprovantes = [],
   numeroInicial = 1,
   totalDePaginas,
 }) => {
+  // Uma página por folha, sabendo de qual comprovante ela é ("comprovante 2 de 3 · folha 1 de 2")
+  const comFolhas = comprovantes.filter((folhas) => folhas.length > 0);
+  const folhasDoComprovante = comFolhas.flatMap((folhas, c) =>
+    folhas.map((folha, f) => ({ folha, comprovante: c, folhaNoComprovante: f, folhasNoComprovante: folhas.length }))
+  );
   const total = totalDePaginas ?? numeroInicial - 1 + paginasDoRecibo(folhasDoComprovante.length);
   const { fontes } = useMarcaDosDocumentos();
   // Cada folha leva a cor e as fontes da clínica: o recibo não tem uma raiz única (sai também
@@ -512,7 +562,11 @@ const PaginasDoReciboMedidas: React.FC<PaginasDoReciboProps> = ({
         <OQueFoiPago recibo={recibo} densidade={densidade} />
         <Detalhes
           recibo={recibo}
-          paginaDoComprovante={folhasDoComprovante.length > 0 ? numeroInicial + 1 : undefined}
+          paginasDosComprovantes={
+            folhasDoComprovante.length > 0
+              ? [numeroInicial + 1, numeroInicial + folhasDoComprovante.length]
+              : undefined
+          }
         />
         <div style={{ height: 6, flexShrink: 0 }} />
         <Assinatura recibo={recibo} />
@@ -543,7 +597,7 @@ const PaginasDoReciboMedidas: React.FC<PaginasDoReciboProps> = ({
         </div>
       </div>
 
-      {folhasDoComprovante.map((folha, i) => {
+      {folhasDoComprovante.map(({ folha, comprovante, folhaNoComprovante, folhasNoComprovante }, i) => {
         // Cabe inteira na caixa, sem distorcer: a menor das duas escalas
         const escala = Math.min(CAIXA_COMPROVANTE_W / folha.largura, CAIXA_COMPROVANTE_H / folha.altura);
         const n = numeroInicial + 1 + i;
@@ -569,7 +623,8 @@ const PaginasDoReciboMedidas: React.FC<PaginasDoReciboProps> = ({
                 {[
                   `Pago em ${dataCurta(recibo.dataPagamento)}`,
                   formatBRL(recibo.valor),
-                  folhasDoComprovante.length > 1 ? `folha ${i + 1} de ${folhasDoComprovante.length}` : null,
+                  comFolhas.length > 1 ? `comprovante ${comprovante + 1} de ${comFolhas.length}` : null,
+                  folhasNoComprovante > 1 ? `folha ${folhaNoComprovante + 1} de ${folhasNoComprovante}` : null,
                 ]
                   .filter(Boolean)
                   .join(' · ')}
