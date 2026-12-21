@@ -40,7 +40,7 @@ função do envio. Vale para todos os botões da tabela acima e para o conector 
 
 | Campo do perfil | O que é |
 |---|---|
-| `mensagemDeConfirmacao` | O modelo, com `{nome}`, `{procedimento}`, `{data}`, `{hora}`, `{clinica}`, `{link}` e `{maps}`. Vazio = `MENSAGEM_DE_CONFIRMACAO_PADRAO`. |
+| `mensagemDeConfirmacao` | O modelo, com `{nome}`, `{procedimento}`, `{data}`, `{hora}`, `{clinica}`, `{link}` e `{maps}`. Vazio = o texto padrão. |
 | `googleMapsUrl` | O link colado em **Ajustes → Contato e endereço**. Vai na mensagem ("LINK DO GOOGLE MAPS: …") e no endereço da página do agendamento, no lugar da busca pelo endereço. |
 
 - Texto sem `{link}`: o link vai no fim. Sem ele a cliente não teria como responder.
@@ -48,7 +48,8 @@ função do envio. Vale para todos os botões da tabela acima e para o conector 
 - O campo antigo `agendaConfirmacaoTemplate` **não** é reaproveitado: quem o tinha preenchido
   voltaria a mandar o modelo sem link.
 
-As regras ficam em `utils/mensagemDeConfirmacao.ts`.
+As regras ficam em `utils/mensagensDoWhatsApp.ts`, as mesmas dos textos da ficha, do orçamento e do
+recibo (ver `mensagens-whatsapp.md`).
 
 ## Como funciona
 

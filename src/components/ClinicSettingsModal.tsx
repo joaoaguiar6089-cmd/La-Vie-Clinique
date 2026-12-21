@@ -43,7 +43,7 @@ import { ImageCropperModal, AspectOption } from './ImageCropperModal';
 import { ClinicLogo, clinicMonogram, resolveClinicLogoUrl } from './ClinicLogo';
 import { ENDERECO_DO_SITE, motivoEnderecoFechado, normalizarEnderecoPublico, resolvePublicBase } from '../utils/publicLinks';
 import { formatCnpj } from '../utils/recibos';
-import { MENSAGEM_DE_CONFIRMACAO_PADRAO, linkDoGoogleMaps } from '../utils/mensagemDeConfirmacao';
+import { comTextosPadrao, linkDoGoogleMaps, semTextosPadrao } from '../utils/mensagensDoWhatsApp';
 import { ListaSuspensa } from './common/ListaSuspensa';
 import { AvisoTinta, BotaoPilula, CampoTinta, INPUT_TINTA, Interruptor, RotuloTinta, iniciaisDe } from './common/Tinta';
 import { ConfirmDialog, ConfirmRequest } from './ConfirmDialog';
@@ -90,7 +90,7 @@ const SECOES: Record<IdDaSecao, { rotulo: string; descricao: string; icone: Reac
   documentos: { rotulo: 'Documentos (PDF)', descricao: 'Cor, fontes e logo do orçamento, recibo e fichas', icone: FileText },
   catalogo: { rotulo: 'Catálogo', descricao: 'Textos do catálogo em PDF', icone: Sparkles },
   agenda: { rotulo: 'Agenda', descricao: 'Horários, grade, salas e Google Agenda', icone: CalendarDays },
-  mensagens: { rotulo: 'Mensagens', descricao: 'Texto da confirmação no WhatsApp', icone: MessageCircle },
+  mensagens: { rotulo: 'Mensagens', descricao: 'Textos que vão no WhatsApp', icone: MessageCircle },
   celular: { rotulo: 'Instalar no celular', descricao: 'O sistema na tela inicial, como um app', icone: Smartphone },
   dados: { rotulo: 'Dados e privacidade', descricao: 'Cópia dos dados, encerramento e termos', icone: Database },
 };
@@ -144,12 +144,9 @@ const equipeInicial = (clinic: ClinicProfile): Professional[] => {
   ];
 };
 
-/** O formulário mostra o texto padrão para ser editado; `salvar` o devolve ao banco como vazio. */
-const paraFormulario = (clinic: ClinicProfile): ClinicProfile => ({
-  ...clinic,
-  professionals: equipeInicial(clinic),
-  mensagemDeConfirmacao: clinic.mensagemDeConfirmacao?.trim() ? clinic.mensagemDeConfirmacao : MENSAGEM_DE_CONFIRMACAO_PADRAO,
-});
+/** O formulário mostra os textos padrão para serem editados; `salvar` os devolve ao banco como vazio. */
+const paraFormulario = (clinic: ClinicProfile): ClinicProfile =>
+  comTextosPadrao({ ...clinic, professionals: equipeInicial(clinic) });
 
 const iguais = (a: ClinicProfile, b: ClinicProfile): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -498,15 +495,11 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
     const equipe = equipeComOFormulario(formData.professionals);
     const primaryDoc = equipe[0];
     const finalData: ClinicProfile = {
-      ...formData,
+      ...semTextosPadrao(formData),
       professionals: equipe,
       professionalName: primaryDoc?.name || formData.professionalName,
       professionalTitle: primaryDoc?.title || formData.professionalTitle,
       registryNumber: primaryDoc?.registryNumber || formData.registryNumber,
-      // O texto padrão é gravado como vazio, e não por extenso: quem nunca editou acompanha o padrão.
-      // String vazia, não `undefined`: o perfil é salvo com `merge`, que manteria o texto antigo.
-      mensagemDeConfirmacao:
-        formData.mensagemDeConfirmacao?.trim() === MENSAGEM_DE_CONFIRMACAO_PADRAO ? '' : formData.mensagemDeConfirmacao?.trim() || '',
     };
     setSalvando(true);
     try {
@@ -1055,7 +1048,7 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
           {secaoNaTela === 'mensagens' && (
             <SecaoMensagens
               perfil={formData}
-              onMudar={(texto) => handleChange('mensagemDeConfirmacao', texto)}
+              onMudar={handleChange}
               onIrParaContato={() => abrirSecao('contato')}
             />
           )}

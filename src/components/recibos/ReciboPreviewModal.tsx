@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Download, Loader2, MessageCircle, Pencil, Send, X } from 'lucide-react';
-import { Recibo } from '../../types';
+import { ClinicProfile, Recibo } from '../../types';
 import { baixarArquivo, gerarPdfDoElemento } from '../../utils/exportHelpers';
 import { buildWhatsAppUrl } from '../../utils/whatsapp';
+import { primeiroNomeDe } from '../../utils/agendamentoLink';
+import { montarMensagem } from '../../utils/mensagensDoWhatsApp';
 import { formatBRL } from '../../utils/formatters';
 import { comprovantesDoRecibo, nomeDoArquivoDoRecibo } from '../../utils/recibos';
 import { PaginaDoComprovante, useComprovantesDosRecibos } from '../quotes/usePaginasDoComprovante';
@@ -11,20 +13,22 @@ import { PAGE_W } from '../documentos/estiloA4';
 
 interface ReciboPreviewModalProps {
   recibo: Recibo | null;
+  /** O perfil de agora, para o texto da mensagem (Ajustes → Mensagens). */
+  clinic: Pick<ClinicProfile, 'mensagemDoRecibo'>;
   /** Telefone para a conversa do WhatsApp — o do recibo, ou o do cadastro da cliente. */
   contato?: string;
   onClose: () => void;
   onEditar?: (recibo: Recibo) => void;
 }
 
-/** A mensagem que acompanha o PDF. */
-const mensagemDoEnvio = (recibo: Recibo): string => {
-  const primeiroNome = recibo.pacienteNome.trim().split(/\s+/)[0] || '';
-  return (
-    `Olá${primeiroNome ? `, ${primeiroNome}` : ''}! Segue o recibo do seu pagamento de ` +
-    `${formatBRL(recibo.valor)} (Nº ${recibo.numero}). Agradecemos a confiança! — ${recibo.clinica.name}`
-  );
-};
+/** A mensagem que acompanha o PDF. O nome da clínica é o do recibo, como no documento. */
+const mensagemDoEnvio = (clinic: Pick<ClinicProfile, 'mensagemDoRecibo'>, recibo: Recibo): string =>
+  montarMensagem('recibo', clinic, {
+    nome: primeiroNomeDe(recibo.pacienteNome),
+    valor: formatBRL(recibo.valor),
+    numero: recibo.numero,
+    clinica: recibo.clinica.name,
+  });
 
 /** O compartilhamento do aparelho aceita arquivo? É o caso do celular; no computador, quase nunca. */
 const podeCompartilharArquivo = (arquivo: File): boolean => {
@@ -52,6 +56,7 @@ type Aviso =
  */
 export const ReciboPreviewModal: React.FC<ReciboPreviewModalProps> = ({
   recibo,
+  clinic,
   contato,
   onClose,
   onEditar,
@@ -133,7 +138,7 @@ export const ReciboPreviewModal: React.FC<ReciboPreviewModalProps> = ({
 
   const compartilhar = async (pdf: File) => {
     try {
-      await navigator.share({ files: [pdf], title: `Recibo ${recibo.numero}`, text: mensagemDoEnvio(recibo) });
+      await navigator.share({ files: [pdf], title: `Recibo ${recibo.numero}`, text: mensagemDoEnvio(clinic, recibo) });
       setAviso(null);
     } catch (e) {
       const nome = (e as Error).name;
@@ -159,7 +164,7 @@ export const ReciboPreviewModal: React.FC<ReciboPreviewModalProps> = ({
     baixarArquivo(pdf, nomeDoArquivo);
     setAviso({
       tipo: 'baixado',
-      whatsapp: buildWhatsAppUrl(recibo.pacienteContato || contato, mensagemDoEnvio(recibo)),
+      whatsapp: buildWhatsAppUrl(recibo.pacienteContato || contato, mensagemDoEnvio(clinic, recibo)),
     });
   };
 

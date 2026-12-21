@@ -204,6 +204,7 @@ export const RecibosProvider: React.FC<{
 
       <ReciboPreviewModal
         recibo={previa}
+        clinic={clinic}
         contato={contatoDaPrevia}
         onClose={() => setPreviaId(null)}
         onEditar={(recibo) => {

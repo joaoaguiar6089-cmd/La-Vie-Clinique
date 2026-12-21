@@ -330,7 +330,7 @@ export interface ClinicProfile {
   cityState: string;
   /**
    * O link do Google Maps da clínica, como foi colado nos Ajustes. Vai na confirmação do WhatsApp e no
-   * mapa da página do agendamento. Ler sempre por `linkDoGoogleMaps` (`utils/mensagemDeConfirmacao.ts`).
+   * mapa da página do agendamento. Ler sempre por `linkDoGoogleMaps` (`utils/mensagensDoWhatsApp.ts`).
    */
   googleMapsUrl?: string;
   /** CNPJ de quem emite — sai no rodapé da nota de recibo. Opcional; guardado só com os dígitos. */
@@ -370,10 +370,14 @@ export interface ClinicProfile {
   /** Salas e equipamentos. Vazio = a clínica não usa o conceito, e o campo some do formulário. */
   agendaSalas?: AgendaSala[];
   /**
-   * O texto da confirmação no WhatsApp, com campos entre chaves (`{nome}`, `{link}`…). Vazio ou
-   * ausente = o texto padrão. Ver `utils/mensagemDeConfirmacao.ts`.
+   * Os textos que acompanham a confirmação do agendamento, o link da ficha, o link do orçamento e o
+   * recibo no WhatsApp, com campos entre chaves (`{nome}`, `{link}`…). Vazio ou ausente = o texto
+   * padrão. Ver `utils/mensagensDoWhatsApp.ts`.
    */
   mensagemDeConfirmacao?: string;
+  mensagemDaAnamnese?: string;
+  mensagemDoOrcamento?: string;
+  mensagemDoRecibo?: string;
   /**
    * **Legado.** O modelo da antiga mensagem de confirmação ("pode confirmar pra gente?") e o
    * interruptor de anexar o preparo a ela. A confirmação vai sempre pelo link do agendamento
