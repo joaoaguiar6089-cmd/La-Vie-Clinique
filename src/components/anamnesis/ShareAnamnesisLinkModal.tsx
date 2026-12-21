@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { buildPublicLink } from '../../utils/publicLinks';
+import { primeiroNomeDe } from '../../utils/agendamentoLink';
+import { montarMensagem } from '../../utils/mensagensDoWhatsApp';
 import { usePlanoDaClinica } from '../../services/planoDaClinica';
 import { cabeMaisUm, mensagemDoLimite } from '../../utils/planos';
 import { AnamnesisTemplate, Patient, ClinicProfile } from '../../types';
@@ -80,12 +82,18 @@ export const ShareAnamnesisLinkModal: React.FC<ShareAnamnesisLinkModalProps> = (
     ? selectedPatient.contato.replace(/\D/g, '')
     : customPhone.replace(/\D/g, '');
 
-  const patientGreeting = selectedPatient ? `Olá, ${selectedPatient.nome.split(' ')[0]}!` : 'Olá!';
-  const whatsappMessage = `${patientGreeting} Segue o link da sua Ficha de Anamnese oficial da *${
-    nomeDaClinica(clinicProfile)
-  }* para o procedimento *${selectedTemplate?.procedimentoNome || 'Avaliação Estética'}*:\n\n🔗 ${shareableUrl}\n\nPor favor, preencha as respostas e, como combinamos, faça o envio de uma foto sua nítida da região para que a ${
-    clinicProfile.professionalName || PROFISSIONAL_PADRAO || 'profissional'
-  } realize o planejamento estético e anotações personalizadas na sua imagem.\n\nQualquer dúvida estamos à disposição!`;
+  // O texto é o de Ajustes → Mensagens. A profissional é a escolhida aqui, que é quem recebe a ficha.
+  const whatsappMessage = montarMensagem('anamnese', clinicProfile, {
+    nome: primeiroNomeDe(selectedPatient?.nome || ''),
+    procedimento: selectedTemplate?.procedimentoNome || 'Avaliação Estética',
+    profissional:
+      (clinicProfile.professionals || []).find((p) => p.id === selectedProfessionalId)?.name ||
+      clinicProfile.professionalName ||
+      PROFISSIONAL_PADRAO ||
+      'profissional',
+    clinica: nomeDaClinica(clinicProfile),
+    link: shareableUrl,
+  });
 
   const handleCopyLink = () => {
     navigator.clipboard.writeText(shareableUrl);

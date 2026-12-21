@@ -2,11 +2,13 @@ import React, { useState } from 'react';
 import { X, Copy, Check, MessageCircle, Lock } from 'lucide-react';
 import { ClinicProfile, Quote } from '../../types';
 import { buildPublicLink } from '../../utils/publicLinks';
+import { primeiroNomeDe } from '../../utils/agendamentoLink';
+import { montarMensagem } from '../../utils/mensagensDoWhatsApp';
 
 interface QuoteShareModalProps {
   quote: Quote | null;
-  /** Só o endereço público interessa aqui — é o que decide a base do link. */
-  clinic?: Pick<ClinicProfile, 'publicBaseUrl'>;
+  /** O endereço público decide a base do link; o texto da mensagem é o dos Ajustes. */
+  clinic?: Pick<ClinicProfile, 'publicBaseUrl' | 'name' | 'mensagemDoOrcamento'>;
   onClose: () => void;
   /** Marca como enviado na primeira vez que o link sai daqui — o que trava a edição. */
   onCompartilhado: (quote: Quote) => void;
@@ -34,7 +36,12 @@ export const QuoteShareModal: React.FC<QuoteShareModalProps> = ({
 
   const link = montarLink(quote.id, clinic);
   const primeiraVez = quote.status === 'rascunho';
-  const mensagem = `Olá, ${quote.pacienteNome.split(' ')[0]}! Preparamos o seu orçamento (nº ${quote.numero}). É só abrir aqui: ${link}`;
+  const mensagem = montarMensagem('orcamento', clinic || {}, {
+    nome: primeiroNomeDe(quote.pacienteNome),
+    numero: quote.numero,
+    clinica: clinic?.name || '',
+    link,
+  });
 
   const registrarEnvio = () => onCompartilhado(quote);
 

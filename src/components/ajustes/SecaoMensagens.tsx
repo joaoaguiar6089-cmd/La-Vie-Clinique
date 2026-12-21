@@ -1,25 +1,31 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { MapPin, Plus, RotateCcw } from 'lucide-react';
 import type { ClinicProfile } from '../../types';
 import { deslocarDias } from '../../utils/agenda';
 import { hojeISO } from '../../utils/attendances';
 import { mensagemDoLink } from '../../utils/agendamentoLink';
 import {
-  CAMPOS_DA_MENSAGEM,
   CampoDaMensagem,
-  MENSAGEM_DE_CONFIRMACAO_PADRAO,
+  MENSAGENS,
   MODELO_MAX_CARACTERES,
+  TIPOS_DE_MENSAGEM,
+  TextosDoPerfil,
+  TipoDeMensagem,
   camposDesconhecidos,
   linkDoGoogleMaps,
+  montarMensagem,
+  rotuloDoLink,
   usaCampo,
-} from '../../utils/mensagemDeConfirmacao';
+} from '../../utils/mensagensDoWhatsApp';
+import { formatBRL } from '../../utils/formatters';
 import { buildPublicLink } from '../../utils/publicLinks';
-import { AvisoTinta, CampoTinta, INPUT_TINTA, RotuloTinta } from '../common/Tinta';
+import { AvisoTinta, CampoTinta, Chip, INPUT_TINTA, RotuloTinta } from '../common/Tinta';
 
 /**
- * Ajustes → Mensagens: o texto que acompanha o link de confirmação do agendamento no WhatsApp.
+ * Ajustes → Mensagens: os textos que a clínica manda pelo WhatsApp — a confirmação do agendamento,
+ * a ficha de anamnese, o orçamento e o recibo.
  *
- * A prévia é montada pela mesma função do envio (`mensagemDoLink`), com uma cliente de exemplo: o
+ * A prévia é montada pela mesma função do envio (`montarMensagem`), com uma cliente de exemplo: o
  * que aparece ali é o que chega. Nada é gravado até o "Salvar" da página.
  */
 
@@ -29,33 +35,62 @@ const comNegrito = (texto: string): React.ReactNode[] =>
     .split(/(\*[^*\n]+\*)/)
     .map((parte, i) => (/^\*[^*\n]+\*$/.test(parte) ? <strong key={i}>{parte.slice(1, -1)}</strong> : parte));
 
+/** A mensagem de exemplo, com os dados de uma cliente fictícia. */
+const mensagemDeExemplo = (tipo: TipoDeMensagem, perfil: ClinicProfile): string => {
+  const clinica = perfil.name || 'sua clínica';
+  const nome = 'Maria';
+  const procedimento = 'Limpeza de pele';
+  switch (tipo) {
+    case 'confirmacao':
+      return mensagemDoLink(
+        { ...perfil, name: clinica },
+        { pacienteNome: nome, data: deslocarDias(hojeISO(), 1), hora: '14:30', procedimentoNome: procedimento },
+        buildPublicLink(perfil, { agendamento: 'exemplo' })
+      );
+    case 'anamnese':
+      return montarMensagem('anamnese', perfil, {
+        nome,
+        procedimento,
+        profissional: perfil.professionals?.[0]?.name || 'profissional',
+        clinica,
+        link: buildPublicLink(perfil, { anamnese: 'exemplo' }),
+      });
+    case 'orcamento':
+      return montarMensagem('orcamento', perfil, {
+        nome,
+        numero: `${hojeISO().slice(0, 4)}-0148`,
+        clinica,
+        link: buildPublicLink(perfil, { orcamento: 'exemplo' }),
+      });
+    case 'recibo':
+      return montarMensagem('recibo', perfil, {
+        nome,
+        valor: formatBRL(350),
+        numero: `${hojeISO().slice(0, 4)}-0007`,
+        clinica,
+      });
+  }
+};
+
 export const SecaoMensagens: React.FC<{
   perfil: ClinicProfile;
-  onMudar: (texto: string) => void;
+  onMudar: (campo: keyof TextosDoPerfil, texto: string) => void;
   /** Leva à seção Contato, onde se cola o link do Google Maps. */
   onIrParaContato: () => void;
 }> = ({ perfil, onMudar, onIrParaContato }) => {
   const id = React.useId();
   const campoRef = useRef<HTMLTextAreaElement>(null);
-  const texto = perfil.mensagemDeConfirmacao ?? MENSAGEM_DE_CONFIRMACAO_PADRAO;
-  const modelo = texto.trim() ? texto : MENSAGEM_DE_CONFIRMACAO_PADRAO;
+  const [tipo, setTipo] = useState<TipoDeMensagem>('confirmacao');
+  const { noPerfil, titulo, quando, padrao } = MENSAGENS[tipo];
+  const campos: { campo: CampoDaMensagem; rotulo: string }[] = MENSAGENS[tipo].campos;
+  const texto = perfil[noPerfil] ?? padrao;
+  const modelo = texto.trim() ? texto : padrao;
+  const mudar = (novo: string) => onMudar(noPerfil, novo);
+  const linkDaMensagem = rotuloDoLink(tipo);
   const temMapa = !!linkDoGoogleMaps(perfil.googleMapsUrl);
-  const desconhecidos = camposDesconhecidos(texto);
+  const desconhecidos = camposDesconhecidos(tipo, texto);
 
-  const previa = useMemo(
-    () =>
-      mensagemDoLink(
-        { ...perfil, name: perfil.name || 'sua clínica' },
-        {
-          pacienteNome: 'Maria',
-          data: deslocarDias(hojeISO(), 1),
-          hora: '14:30',
-          procedimentoNome: 'Limpeza de pele',
-        },
-        buildPublicLink(perfil, { agendamento: 'exemplo' })
-      ),
-    [perfil]
-  );
+  const previa = useMemo(() => mensagemDeExemplo(tipo, perfil), [tipo, perfil]);
 
   /** Põe o campo onde está o cursor e devolve o cursor para logo depois dele. */
   const inserir = (campo: CampoDaMensagem) => {
@@ -65,7 +100,7 @@ export const SecaoMensagens: React.FC<{
     const marca = `{${campo}}`;
     const novo = texto.slice(0, inicio) + marca + texto.slice(fim);
     if (novo.length > MODELO_MAX_CARACTERES) return;
-    onMudar(novo);
+    mudar(novo);
     requestAnimationFrame(() => {
       area?.focus();
       area?.setSelectionRange(inicio + marca.length, inicio + marca.length);
@@ -75,18 +110,24 @@ export const SecaoMensagens: React.FC<{
   return (
     <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start">
       <section className="space-y-4 min-w-0">
-        <p className="text-[14px] text-ink-soft">
-          É a mensagem que abre no WhatsApp da cliente quando você envia a confirmação do agendamento.
-        </p>
+        <div role="group" aria-label="Qual mensagem editar" className="flex flex-wrap gap-2">
+          {TIPOS_DE_MENSAGEM.map((t) => (
+            <Chip key={t} ativo={t === tipo} onClick={() => setTipo(t)}>
+              {MENSAGENS[t].titulo}
+            </Chip>
+          ))}
+        </div>
+        <p className="text-[14px] text-ink-soft">{quando}</p>
 
-        <CampoTinta rotulo="Mensagem de confirmação do agendamento" htmlFor={id}>
+        <CampoTinta rotulo={`Texto: ${titulo}`} htmlFor={id}>
           <textarea
+            key={tipo}
             id={id}
             ref={campoRef}
             rows={11}
             value={texto}
             maxLength={MODELO_MAX_CARACTERES}
-            onChange={(e) => onMudar(e.target.value)}
+            onChange={(e) => mudar(e.target.value)}
             placeholder="Em branco, vai o texto padrão."
             className={`${INPUT_TINTA} resize-y leading-relaxed`}
           />
@@ -95,10 +136,10 @@ export const SecaoMensagens: React.FC<{
         <div>
           <RotuloTinta>Incluir no texto</RotuloTinta>
           <p className="text-[13px] text-ink-soft -mt-1 mb-2">
-            O que está entre chaves é trocado pelo dado de cada agendamento. Toque para pôr onde está o cursor.
+            O que está entre chaves é trocado pelo dado de cada cliente. Toque para pôr onde está o cursor.
           </p>
           <div className="flex flex-wrap gap-2">
-            {CAMPOS_DA_MENSAGEM.map(({ campo, rotulo }) => (
+            {campos.map(({ campo, rotulo }) => (
               <button
                 key={campo}
                 type="button"
@@ -117,12 +158,14 @@ export const SecaoMensagens: React.FC<{
             {desconhecidos.join(', ')} não é um campo e vai escrito assim para a cliente. Use os botões acima.
           </AvisoTinta>
         )}
-        {!usaCampo(modelo, 'link') && (
+        {linkDaMensagem && !usaCampo(tipo, modelo, 'link') && (
           <AvisoTinta>
-            O texto está sem o link de confirmação. Ele vai no fim da mensagem, porque é por ele que a cliente responde.
+            O texto está sem o campo "{linkDaMensagem}". O link vai no fim da mensagem, porque é por ele que a cliente abre
+            a página.
           </AvisoTinta>
         )}
-        {!temMapa ? (
+        {/* O mapa é só da confirmação. */}
+        {tipo !== 'confirmacao' ? null : !temMapa ? (
           <AvisoTinta icone={MapPin}>
             Falta o link do Google Maps da clínica; sem ele, a linha do mapa não vai.{' '}
             <button type="button" onClick={onIrParaContato} className="font-semibold underline underline-offset-2">
@@ -130,12 +173,12 @@ export const SecaoMensagens: React.FC<{
             </button>
           </AvisoTinta>
         ) : (
-          !usaCampo(modelo, 'maps') && (
+          !usaCampo(tipo, modelo, 'maps') && (
             <AvisoTinta icone={MapPin}>
               O texto está sem o link do Google Maps, então ele não vai na mensagem.{' '}
               <button
                 type="button"
-                onClick={() => onMudar(`${modelo.trimEnd()}\n\nLINK DO GOOGLE MAPS: {maps}`)}
+                onClick={() => mudar(`${modelo.trimEnd()}\n\nLINK DO GOOGLE MAPS: {maps}`)}
                 className="font-semibold underline underline-offset-2"
               >
                 Pôr no fim do texto
@@ -144,10 +187,10 @@ export const SecaoMensagens: React.FC<{
           )
         )}
 
-        {texto !== MENSAGEM_DE_CONFIRMACAO_PADRAO && (
+        {texto !== padrao && (
           <button
             type="button"
-            onClick={() => onMudar(MENSAGEM_DE_CONFIRMACAO_PADRAO)}
+            onClick={() => mudar(padrao)}
             className="inline-flex items-center gap-1.5 min-h-[44px] text-[14px] font-semibold text-muted hover:text-ink transition-colors"
           >
             <RotateCcw className="w-4 h-4" />

@@ -24,7 +24,7 @@ import {
   situacaoDoLink,
   temPedidoDeRemarcacao,
 } from '../src/utils/agendamentoLink';
-import { camposDesconhecidos, linkDoGoogleMaps, usaCampo } from '../src/utils/mensagemDeConfirmacao';
+import { camposDesconhecidos, linkDoGoogleMaps, usaCampo } from '../src/utils/mensagensDoWhatsApp';
 
 let falhas = 0;
 const ok = (nome: string, condicao: boolean, extra = '') => {
@@ -263,8 +263,8 @@ console.log('\nMensagem e data');
   ok('sem mapa, some a linha e o título sozinho em cima dela', com({ mensagemDeConfirmacao: 'Oi {link}\n\nComo chegar:\n{maps}\n\nAté logo' }) === `Oi ${LINK}\n\nAté logo`);
   ok('sem mapa, a linha que também leva o link de confirmação fica', com({ mensagemDeConfirmacao: '{link} {maps}' }) === LINK);
   ok('nome com chaves não é preenchido de novo', com({}, atd({ pacienteNome: '{link}' })).split(LINK).length === 2);
-  ok('campo desconhecido é apontado', camposDesconhecidos('{nme} {nome} {link}').join() === '{nme}');
-  ok('usaCampo ignora acento', usaCampo('{Clínica}', 'clinica') && !usaCampo('clinica', 'clinica'));
+  ok('campo desconhecido é apontado', camposDesconhecidos('confirmacao', '{nme} {nome} {link}').join() === '{nme}');
+  ok('usaCampo ignora acento', usaCampo('confirmacao', '{Clínica}', 'clinica') && !usaCampo('confirmacao', 'clinica', 'clinica'));
 
   ok('mapa: link puro', linkDoGoogleMaps(` ${MAPA} `) === MAPA);
   ok('mapa: nome e endereço colados junto', linkDoGoogleMaps(`La Vie Clinique, Rua das Flores, 100 ${MAPA}`) === MAPA);

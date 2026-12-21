@@ -16,7 +16,7 @@ import {
   nomeDosProcedimentosPorExtenso,
   procedimentosDoAtendimento,
 } from './attendances';
-import { linkDoGoogleMaps, preencherMensagem } from './mensagemDeConfirmacao';
+import { linkDoGoogleMaps, montarMensagem } from './mensagensDoWhatsApp';
 
 /**
  * As regras do link que a clínica manda à paciente para ela confirmar, avisar que não vai ou pedir
@@ -136,7 +136,7 @@ export const mensagemDoLink = (
   atendimento: Pick<Attendance, 'pacienteNome' | 'data' | 'hora' | 'procedimentoNome' | 'procedimentosAdicionais'>,
   link: string
 ): string =>
-  preencherMensagem(clinic.mensagemDeConfirmacao, {
+  montarMensagem('confirmacao', clinic, {
     nome: primeiroNomeDe(atendimento.pacienteNome),
     procedimento: nomeDosProcedimentosPorExtenso(atendimento),
     data: dataExtensa(atendimento.data),
