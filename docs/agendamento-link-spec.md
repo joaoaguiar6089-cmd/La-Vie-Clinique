@@ -33,6 +33,23 @@ O antigo modelo de mensagem das Configurações (`agendaConfirmacaoTemplate`, "p
 gente?") e o "enviar também as orientações" saíram: as orientações de preparo já aparecem na
 página do link.
 
+## O texto da mensagem (2026-12-21)
+
+O texto se edita em **Ajustes → Mensagens** (`SecaoMensagens`), com uma prévia montada pela mesma
+função do envio. Vale para todos os botões da tabela acima e para o conector do Claude.
+
+| Campo do perfil | O que é |
+|---|---|
+| `mensagemDeConfirmacao` | O modelo, com `{nome}`, `{procedimento}`, `{data}`, `{hora}`, `{clinica}`, `{link}` e `{maps}`. Vazio = `MENSAGEM_DE_CONFIRMACAO_PADRAO`. |
+| `googleMapsUrl` | O link colado em **Ajustes → Contato e endereço**. Vai na mensagem ("LINK DO GOOGLE MAPS: …") e no endereço da página do agendamento, no lugar da busca pelo endereço. |
+
+- Texto sem `{link}`: o link vai no fim. Sem ele a cliente não teria como responder.
+- Sem o link do mapa: a linha do `{maps}` não vai.
+- O campo antigo `agendaConfirmacaoTemplate` **não** é reaproveitado: quem o tinha preenchido
+  voltaria a mandar o modelo sem link.
+
+As regras ficam em `utils/mensagemDeConfirmacao.ts`.
+
 ## Como funciona
 
 A página pública não pode ler `attendances`, `procedures` nem `patients` (as regras exigem login).

@@ -24,6 +24,7 @@ import {
   situacaoDoLink,
   temPedidoDeRemarcacao,
 } from '../src/utils/agendamentoLink';
+import { camposDesconhecidos, linkDoGoogleMaps, usaCampo } from '../src/utils/mensagemDeConfirmacao';
 
 let falhas = 0;
 const ok = (nome: string, condicao: boolean, extra = '') => {
@@ -240,6 +241,38 @@ console.log('\nMensagem e data');
   ok('diz o procedimento', m.includes('Limpeza de Pele Profunda'));
   ok('diz a clínica', m.includes('La Vie Clinique'));
   ok('não vaza a observação interna', !m.includes('LÁTEX'));
+
+  const LINK = 'https://exemplo.com/?agendamento=abc';
+  const MAPA = 'https://maps.app.goo.gl/AbC123';
+  ok(
+    'sem edição e sem mapa, o texto é o de sempre',
+    m ===
+      'Oi, Maria! Separamos os detalhes do seu horário na La Vie Clinique: sábado, 03/10 às 14:30 — Limpeza de Pele Profunda.\n\n' +
+        `Por aqui você confirma a presença, avisa se não puder vir ou pede outro horário:\n${LINK}`,
+    m
+  );
+  const com = (extra: Partial<ClinicProfile>, a = atd()) => mensagemDoLink({ ...clinica, ...extra }, a, LINK);
+  const comMapa = com({ googleMapsUrl: MAPA });
+  ok('com o mapa, um parágrafo próprio no fim', comMapa === `${m}\n\nLINK DO GOOGLE MAPS: ${MAPA}`, comMapa);
+  ok('sem nome e sem hora, a frase continua inteira', com({}, atd({ pacienteNome: '', hora: undefined })).startsWith('Oi! Separamos os detalhes do seu horário na La Vie Clinique: sábado, 03/10 — Limpeza'), com({}, atd({ pacienteNome: '', hora: undefined })));
+  ok('o texto da clínica vale', com({ mensagemDeConfirmacao: 'Olá {Nome}, {procedimento} dia {data}, {hora}.\n{link}' }) === `Olá Maria, Limpeza de Pele Profunda dia sábado, 03/10, 14:30.\n${LINK}`);
+  ok('campo com acento e espaço vale', com({ mensagemDeConfirmacao: '{ Clínica } {link}' }) === `La Vie Clinique ${LINK}`);
+  ok('texto só com espaços = padrão', com({ mensagemDeConfirmacao: '  \n ' }) === m);
+  ok('sem {link}, o link vai no fim', com({ mensagemDeConfirmacao: 'Oi, {nome}!' }) === `Oi, Maria!\n\n${LINK}`);
+  ok('sem {maps}, o mapa não vai', !com({ mensagemDeConfirmacao: 'Oi {link}', googleMapsUrl: MAPA }).includes(MAPA));
+  ok('sem mapa, some a linha e o título sozinho em cima dela', com({ mensagemDeConfirmacao: 'Oi {link}\n\nComo chegar:\n{maps}\n\nAté logo' }) === `Oi ${LINK}\n\nAté logo`);
+  ok('sem mapa, a linha que também leva o link de confirmação fica', com({ mensagemDeConfirmacao: '{link} {maps}' }) === LINK);
+  ok('nome com chaves não é preenchido de novo', com({}, atd({ pacienteNome: '{link}' })).split(LINK).length === 2);
+  ok('campo desconhecido é apontado', camposDesconhecidos('{nme} {nome} {link}').join() === '{nme}');
+  ok('usaCampo ignora acento', usaCampo('{Clínica}', 'clinica') && !usaCampo('clinica', 'clinica'));
+
+  ok('mapa: link puro', linkDoGoogleMaps(` ${MAPA} `) === MAPA);
+  ok('mapa: nome e endereço colados junto', linkDoGoogleMaps(`La Vie Clinique, Rua das Flores, 100 ${MAPA}`) === MAPA);
+  ok('mapa: sem o https', linkDoGoogleMaps('maps.app.goo.gl/AbC123') === MAPA);
+  ok('mapa: só o endereço escrito não serve', linkDoGoogleMaps('Rua das Flores, 100') === '');
+  ok('mapa: código de incorporar não serve', linkDoGoogleMaps('<iframe src="https://www.google.com/maps/embed?pb=1"></iframe>') === '');
+  ok('mapa: vai para a página do agendamento', montarSnapshotDoLink(atd(), { ...clinica, googleMapsUrl: MAPA }, [proc()]).clinica.mapsUrl === MAPA);
+  ok('mapa: sem link, a página não recebe o campo', montarSnapshotDoLink(atd(), clinica, [proc()]).clinica.mapsUrl === undefined);
 
   ok('data por extenso', dataPorExtenso('2026-10-03') === 'sábado, 3 de outubro', dataPorExtenso('2026-10-03'));
   ok('data inválida devolve o texto original', dataPorExtenso('') === '');

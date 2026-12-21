@@ -16,6 +16,7 @@ import {
   nomeDosProcedimentosPorExtenso,
   procedimentosDoAtendimento,
 } from './attendances';
+import { linkDoGoogleMaps, preencherMensagem } from './mensagemDeConfirmacao';
 
 /**
  * As regras do link que a clínica manda à paciente para ela confirmar, avisar que não vai ou pedir
@@ -86,7 +87,7 @@ const vazioParaUndefined = (texto?: string): string | undefined => {
  */
 export const montarSnapshotDoLink = (
   atendimento: Attendance,
-  clinic: Pick<ClinicProfile, 'name' | 'tagline' | 'phone' | 'address' | 'cityState' | 'logoUrl'>,
+  clinic: Pick<ClinicProfile, 'name' | 'tagline' | 'phone' | 'address' | 'cityState' | 'googleMapsUrl' | 'logoUrl'>,
   catalogo: Procedure[]
 ): SnapshotDoLink => {
   const procedimento = atendimento.procedureId
@@ -118,6 +119,7 @@ export const montarSnapshotDoLink = (
       phone: vazioParaUndefined(clinic.phone),
       address: vazioParaUndefined(clinic.address),
       cityState: vazioParaUndefined(clinic.cityState),
+      mapsUrl: vazioParaUndefined(linkDoGoogleMaps(clinic.googleMapsUrl)),
       // Mesma regra da foto: o logo também pode ter caído no fallback em base64.
       logoUrl: ehEnderecoWeb(clinic.logoUrl) ? clinic.logoUrl : undefined,
     },
@@ -125,20 +127,24 @@ export const montarSnapshotDoLink = (
   };
 };
 
-/** O texto que acompanha o link no WhatsApp. Quem envia ainda revê antes de mandar. */
+/**
+ * O texto que acompanha o link no WhatsApp: o que a clínica escreveu em Ajustes → Mensagens, ou o
+ * padrão. Quem envia ainda revê antes de mandar.
+ */
 export const mensagemDoLink = (
-  clinic: Pick<ClinicProfile, 'name'>,
-  atendimento: Attendance,
+  clinic: Pick<ClinicProfile, 'name' | 'mensagemDeConfirmacao' | 'googleMapsUrl'>,
+  atendimento: Pick<Attendance, 'pacienteNome' | 'data' | 'hora' | 'procedimentoNome' | 'procedimentosAdicionais'>,
   link: string
-): string => {
-  const nome = primeiroNomeDe(atendimento.pacienteNome);
-  const quando = `${dataExtensa(atendimento.data)}${atendimento.hora ? ` às ${atendimento.hora}` : ''}`;
-  return (
-    `Oi${nome ? `, ${nome}` : ''}! Separamos os detalhes do seu horário na ${clinic.name}: ` +
-    `${quando} — ${nomeDosProcedimentosPorExtenso(atendimento)}.\n\n` +
-    `Por aqui você confirma a presença, avisa se não puder vir ou pede outro horário:\n${link}`
-  );
-};
+): string =>
+  preencherMensagem(clinic.mensagemDeConfirmacao, {
+    nome: primeiroNomeDe(atendimento.pacienteNome),
+    procedimento: nomeDosProcedimentosPorExtenso(atendimento),
+    data: dataExtensa(atendimento.data),
+    hora: atendimento.hora || '',
+    clinica: clinic.name,
+    link,
+    maps: linkDoGoogleMaps(clinic.googleMapsUrl),
+  });
 
 // ==========================================
 // O QUE A PACIENTE ENVIA

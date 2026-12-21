@@ -84,11 +84,13 @@ export const AppointmentCard: React.FC<AppointmentCardProps> = ({
   const foto = procedimento.foto && !fotoQuebrou ? procedimento.foto : undefined;
   const descricaoLonga = (procedimento.descricao || '').length > 140;
 
-  const linkDoMapa = endereco
+  // O link que a clínica colou nos Ajustes; sem ele, uma busca pelo endereço.
+  const buscaNoMapa = endereco
     ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
         [clinica.name, endereco].join(' ')
       )}`
     : null;
+  const linkDoMapa = clinica.mapsUrl || buscaNoMapa;
   const linkWhatsApp = buildWhatsAppUrl(
     clinica.phone,
     `Olá! Sou ${link.clientePrimeiroNome || 'cliente'} e tenho horário de ${procedimento.titulo} ` +
@@ -232,7 +234,7 @@ export const AppointmentCard: React.FC<AppointmentCardProps> = ({
               {link.profissionalNome && (
                 <Detalhe icone={<User className="w-4 h-4" />}>com {link.profissionalNome}</Detalhe>
               )}
-              {endereco && (
+              {(endereco || linkDoMapa) && (
                 <Detalhe icone={<MapPin className="w-4 h-4" />}>
                   <span className="block">{clinica.name}</span>
                   {linkDoMapa ? (
@@ -242,7 +244,7 @@ export const AppointmentCard: React.FC<AppointmentCardProps> = ({
                       rel="noopener noreferrer"
                       className="block text-ink-soft underline decoration-brand/40 underline-offset-2 hover:text-brand"
                     >
-                      {endereco}
+                      {endereco || 'Ver no Google Maps'}
                     </a>
                   ) : (
                     <span className="block text-ink-soft">{endereco}</span>
