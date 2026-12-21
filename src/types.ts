@@ -328,6 +328,11 @@ export interface ClinicProfile {
   instagram: string;
   address: string;
   cityState: string;
+  /**
+   * O link do Google Maps da clínica, como foi colado nos Ajustes. Vai na confirmação do WhatsApp e no
+   * mapa da página do agendamento. Ler sempre por `linkDoGoogleMaps` (`utils/mensagemDeConfirmacao.ts`).
+   */
+  googleMapsUrl?: string;
   /** CNPJ de quem emite — sai no rodapé da nota de recibo. Opcional; guardado só com os dígitos. */
   cnpj?: string;
   /**
@@ -365,10 +370,16 @@ export interface ClinicProfile {
   /** Salas e equipamentos. Vazio = a clínica não usa o conceito, e o campo some do formulário. */
   agendaSalas?: AgendaSala[];
   /**
+   * O texto da confirmação no WhatsApp, com campos entre chaves (`{nome}`, `{link}`…). Vazio ou
+   * ausente = o texto padrão. Ver `utils/mensagemDeConfirmacao.ts`.
+   */
+  mensagemDeConfirmacao?: string;
+  /**
    * **Legado.** O modelo da antiga mensagem de confirmação ("pode confirmar pra gente?") e o
    * interruptor de anexar o preparo a ela. A confirmação vai sempre pelo link do agendamento
    * (`components/agenda/linkDeConfirmacao.ts`), que já mostra o preparo; os campos ficam só para
-   * ler documentos antigos.
+   * ler documentos antigos. O texto editável de hoje é o `mensagemDeConfirmacao`: reaproveitar este
+   * campo traria de volta o modelo antigo, sem link, de quem o tinha preenchido.
    */
   agendaConfirmacaoTemplate?: string;
   agendaConfirmacaoIncluirOrientacoes?: boolean;
@@ -1389,6 +1400,8 @@ export interface AppointmentLinkClinica {
   phone?: string;
   address?: string;
   cityState?: string;
+  /** O link do Google Maps dos Ajustes. Ausente = a página procura pelo endereço. */
+  mapsUrl?: string;
   logoUrl?: string;
 }
 

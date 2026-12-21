@@ -14,6 +14,7 @@ import {
   Image as ImageIcon,
   KeyRound,
   Loader2,
+  MessageCircle,
   Phone,
   Plus,
   Shield,
@@ -42,12 +43,14 @@ import { ImageCropperModal, AspectOption } from './ImageCropperModal';
 import { ClinicLogo, clinicMonogram, resolveClinicLogoUrl } from './ClinicLogo';
 import { ENDERECO_DO_SITE, motivoEnderecoFechado, normalizarEnderecoPublico, resolvePublicBase } from '../utils/publicLinks';
 import { formatCnpj } from '../utils/recibos';
+import { MENSAGEM_DE_CONFIRMACAO_PADRAO, linkDoGoogleMaps } from '../utils/mensagemDeConfirmacao';
 import { ListaSuspensa } from './common/ListaSuspensa';
 import { AvisoTinta, BotaoPilula, CampoTinta, INPUT_TINTA, Interruptor, RotuloTinta, iniciaisDe } from './common/Tinta';
 import { ConfirmDialog, ConfirmRequest } from './ConfirmDialog';
 import { SecaoDocumentos } from './ajustes/SecaoDocumentos';
 import { SecaoCelular } from './ajustes/SecaoCelular';
 import { SecaoDados } from './ajustes/SecaoDados';
+import { SecaoMensagens } from './ajustes/SecaoMensagens';
 import { NomeNosLinks } from './ajustes/NomeNosLinks';
 
 /**
@@ -77,16 +80,17 @@ const CLINIC_LOGO_ASPECTS: AspectOption[] = [
  * página única de formulário, com um índice de âncoras no topo, onde o expediente da agenda ficava
  * a dez rolagens do nome da clínica e nada dizia o que cada bloco fazia.
  */
-type IdDaSecao = 'plano' | 'identidade' | 'contato' | 'equipe' | 'documentos' | 'catalogo' | 'agenda' | 'celular' | 'dados';
+type IdDaSecao = 'plano' | 'identidade' | 'contato' | 'equipe' | 'documentos' | 'catalogo' | 'agenda' | 'mensagens' | 'celular' | 'dados';
 
 const SECOES: Record<IdDaSecao, { rotulo: string; descricao: string; icone: React.ElementType }> = {
   plano: { rotulo: 'Plano', descricao: 'Uso, limites e assinatura', icone: Gem },
   identidade: { rotulo: 'Identidade', descricao: 'Nome, slogan e logo', icone: Building2 },
-  contato: { rotulo: 'Contato e endereço', descricao: 'WhatsApp, Instagram, endereço, CNPJ e links', icone: Phone },
+  contato: { rotulo: 'Contato e endereço', descricao: 'WhatsApp, endereço, Google Maps e CNPJ', icone: Phone },
   equipe: { rotulo: 'Equipe', descricao: 'Profissionais e logins de acesso', icone: Stethoscope },
   documentos: { rotulo: 'Documentos (PDF)', descricao: 'Cor, fontes e logo do orçamento, recibo e fichas', icone: FileText },
-  catalogo: { rotulo: 'Catálogo', descricao: 'Mensagens do catálogo em PDF', icone: Sparkles },
+  catalogo: { rotulo: 'Catálogo', descricao: 'Textos do catálogo em PDF', icone: Sparkles },
   agenda: { rotulo: 'Agenda', descricao: 'Horários, grade, salas e Google Agenda', icone: CalendarDays },
+  mensagens: { rotulo: 'Mensagens', descricao: 'Texto da confirmação no WhatsApp', icone: MessageCircle },
   celular: { rotulo: 'Instalar no celular', descricao: 'O sistema na tela inicial, como um app', icone: Smartphone },
   dados: { rotulo: 'Dados e privacidade', descricao: 'Cópia dos dados, encerramento e termos', icone: Database },
 };
@@ -94,7 +98,7 @@ const SECOES: Record<IdDaSecao, { rotulo: string; descricao: string; icone: Reac
 const GRUPOS: { titulo: string; secoes: IdDaSecao[] }[] = [
   { titulo: 'Clínica', secoes: ['plano', 'identidade', 'contato', 'equipe'] },
   { titulo: 'Documentos', secoes: ['documentos', 'catalogo'] },
-  { titulo: 'Atendimento', secoes: ['agenda'] },
+  { titulo: 'Atendimento', secoes: ['agenda', 'mensagens'] },
   { titulo: 'App e dados', secoes: ['celular', 'dados'] },
 ];
 
@@ -140,7 +144,12 @@ const equipeInicial = (clinic: ClinicProfile): Professional[] => {
   ];
 };
 
-const paraFormulario = (clinic: ClinicProfile): ClinicProfile => ({ ...clinic, professionals: equipeInicial(clinic) });
+/** O formulário mostra o texto padrão para ser editado; `salvar` o devolve ao banco como vazio. */
+const paraFormulario = (clinic: ClinicProfile): ClinicProfile => ({
+  ...clinic,
+  professionals: equipeInicial(clinic),
+  mensagemDeConfirmacao: clinic.mensagemDeConfirmacao?.trim() ? clinic.mensagemDeConfirmacao : MENSAGEM_DE_CONFIRMACAO_PADRAO,
+});
 
 const iguais = (a: ClinicProfile, b: ClinicProfile): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -494,6 +503,10 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
       professionalName: primaryDoc?.name || formData.professionalName,
       professionalTitle: primaryDoc?.title || formData.professionalTitle,
       registryNumber: primaryDoc?.registryNumber || formData.registryNumber,
+      // O texto padrão é gravado como vazio, e não por extenso: quem nunca editou acompanha o padrão.
+      // String vazia, não `undefined`: o perfil é salvo com `merge`, que manteria o texto antigo.
+      mensagemDeConfirmacao:
+        formData.mensagemDeConfirmacao?.trim() === MENSAGEM_DE_CONFIRMACAO_PADRAO ? '' : formData.mensagemDeConfirmacao?.trim() || '',
     };
     setSalvando(true);
     try {
@@ -729,6 +742,38 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
                   valor={formData.cityState}
                   onMudar={(v) => handleChange('cityState', v)}
                   placeholder={ehZulia ? 'Cidade - UF' : 'Indaiatuba - SP'}
+                />
+                <Texto
+                  rotulo="Link do Google Maps"
+                  inputMode="url"
+                  valor={formData.googleMapsUrl || ''}
+                  onMudar={(v) => handleChange('googleMapsUrl', v)}
+                  placeholder="https://maps.app.goo.gl/…"
+                  className="sm:col-span-2"
+                  ajuda={
+                    <>
+                      No Google Maps, abra a clínica e toque em <strong>Compartilhar → Copiar link</strong>. Vai na mensagem de
+                      confirmação do WhatsApp.
+                      {linkDoGoogleMaps(formData.googleMapsUrl) && (
+                        <>
+                          {' '}
+                          <a
+                            href={linkDoGoogleMaps(formData.googleMapsUrl)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-semibold text-ink underline underline-offset-2"
+                          >
+                            Conferir no mapa
+                          </a>
+                        </>
+                      )}
+                    </>
+                  }
+                  erro={
+                    formData.googleMapsUrl?.trim() && !linkDoGoogleMaps(formData.googleMapsUrl)
+                      ? 'Isto não é um link do mapa, então não vai na mensagem. No Google Maps, toque em Compartilhar → Copiar link e cole aqui.'
+                      : undefined
+                  }
                 />
                 <Texto
                   rotulo="CNPJ"
@@ -1001,9 +1046,18 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
           {/* AGENDA */}
           {secaoNaTela === 'agenda' && (
             <div className="space-y-8 max-w-3xl">
-              <SecaoAgendaDaClinica formData={formData} onChange={handleChange} />
+              <SecaoAgendaDaClinica formData={formData} onChange={handleChange} onIrParaMensagens={() => abrirSecao('mensagens')} />
               <GoogleAgendaConexoes profissionais={clinic.professionals || []} />
             </div>
+          )}
+
+          {/* MENSAGENS */}
+          {secaoNaTela === 'mensagens' && (
+            <SecaoMensagens
+              perfil={formData}
+              onMudar={(texto) => handleChange('mensagemDeConfirmacao', texto)}
+              onIrParaContato={() => abrirSecao('contato')}
+            />
           )}
 
           {/* CELULAR */}
@@ -1119,7 +1173,8 @@ const CampoDeHora: React.FC<{ valor: string; onMudar: (v: string) => void; rotul
 const SecaoAgendaDaClinica: React.FC<{
   formData: ClinicProfile;
   onChange: (campo: keyof ClinicProfile, valor: any) => void;
-}> = ({ formData, onChange }) => {
+  onIrParaMensagens: () => void;
+}> = ({ formData, onChange, onIrParaMensagens }) => {
   const tabela =
     formData.agendaExpediente && formData.agendaExpediente.length > 0 ? formData.agendaExpediente : AGENDA_DEFAULTS.expediente;
 
@@ -1257,11 +1312,14 @@ const SecaoAgendaDaClinica: React.FC<{
         </BotaoPilula>
       </section>
 
-      {/* A confirmação vai sempre pelo link do agendamento — não há mais modelo de mensagem
-          para editar aqui. */}
       <p className="text-[13px] text-ink-soft">
         A confirmação no WhatsApp vai sempre com o <strong>link do agendamento</strong>: a cliente confirma, avisa que não vai
-        ou pede outro horário pela página, e as orientações de preparo de cada procedimento aparecem lá.
+        ou pede outro horário pela página, e as orientações de preparo de cada procedimento aparecem lá. O texto que acompanha o
+        link se edita em{' '}
+        <button type="button" onClick={onIrParaMensagens} className="font-semibold text-ink underline underline-offset-2">
+          Mensagens
+        </button>
+        .
       </p>
     </div>
   );
