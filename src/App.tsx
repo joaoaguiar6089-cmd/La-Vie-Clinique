@@ -1165,7 +1165,6 @@ function MainCatalogApp() {
         <BottomNav
           currentView={currentView}
           onSelectView={(view) => setCurrentView(view)}
-          onAbrirFichas={abrirFichas}
           onCriar={criar}
           onOpenSettings={() => navegar({ view: 'settings' })}
           onOpenExport={() => {
@@ -1314,7 +1313,8 @@ function MainCatalogApp() {
             ) : ehAbaDasFichas(currentView) ? (
               /* As fichas da paciente numa tela só, "Fichas", com as abas no topo: anamnese (o
                  histórico de saúde) e relatório (o registro de cada atendimento — inclusive o da
-                 Avaliação). No menu é um item só; cada aba continua sendo a seção que era. */
+                 Avaliação). No menu lateral é um item só; no "Mais" do celular, um link para cada
+                 aba. Cada uma continua sendo a seção que era. */
               <div className="max-w-6xl mx-auto px-5 sm:px-8 pt-6 lg:pt-8 pb-6 flex flex-col gap-4">
                 <TituloDaTela titulo="Fichas" />
                 <AbasSublinhadas

@@ -615,6 +615,11 @@
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
+@keyframes surgirNaLista {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
 @keyframes pulsoSkeleton {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.45; }
@@ -647,6 +652,11 @@
   }
 }
 
+/* As linhas do "Mais" do celular sobem uma depois da outra (o atraso vem da própria linha). */
+.linha-do-mais {
+  animation: surgirNaLista 0.28s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
 /* O pulso do skeleton. Quem pediu movimento reduzido no sistema recebe o
    bloco bege parado — a informação ("está carregando") continua lá. */
 .animate-pulso-skeleton {
@@ -655,6 +665,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .animate-pulso-skeleton,
+  .linha-do-mais,
   .animate-fadeIn,
   .animate-slideInLeft,
   .animate-slideInRight,

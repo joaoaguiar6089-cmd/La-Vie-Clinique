@@ -47,7 +47,8 @@ confirmação: a caixa centralizada nasce longe do polegar, e no celular o botã
 acaba no meio da tela, onde a mão não chega sem trocar a pegada do aparelho.
 
 - `ConfirmDialog` — toda confirmação e todo aviso do sistema (ver abaixo)
-- Os sheets de **Criar** e **Mais** da barra de navegação inferior
+- O sheet de **Criar** da barra de navegação inferior (o **Mais** é uma tela cheia escura, com a lista
+  de links)
 - O **⋯** de cada item da linha do tempo, no celular (`ItemDaLinhaDoTempo`)
 - `AgendaDetalheModal`, `NewPatientModal`, `QuoteShareModal`, `ShareAnamnesisLinkModal`
 
