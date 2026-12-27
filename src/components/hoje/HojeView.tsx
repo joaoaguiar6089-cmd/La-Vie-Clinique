@@ -33,10 +33,11 @@ import { OrigemDaVisita } from '../../utils/passosDaJornada';
 /**
  * A tela inicial — feita também para ficar aberta na recepção.
  *
- * O fundo é o mesmo relevo da tela de entrada, com as figuras de traço boiando. Por cima, em
- * vidro fosco e nesta ordem: o calendário do mês, grande, com os horários de cada dia (ver
- * `AgendaDoMes`); os atalhos para os documentos da paciente, numa linha só, na sequência em que o
- * atendimento acontece (orçamento, anamnese, avaliação, relatório); e a linha do tempo da clínica.
+ * O fundo é o mesmo relevo da tela de entrada, com as figuras de traço boiando. Por cima, nesta
+ * ordem: o calendário do mês, grande, num painel branco, com os horários de cada dia (ver
+ * `AgendaDoMes`); em vidro fosco, os atalhos para os documentos da paciente, numa linha só, na
+ * sequência em que o atendimento acontece (orçamento, anamnese, avaliação, relatório); e a linha
+ * do tempo da clínica.
  *
  * Tudo sai das coleções que o `App` já assina — nenhuma leitura nova, a não ser a da linha do
  * tempo, que lê só anamneses e avaliações dos últimos 30 dias.

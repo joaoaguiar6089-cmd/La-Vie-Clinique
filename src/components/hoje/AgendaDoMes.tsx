@@ -11,6 +11,10 @@ import { deslocarMeses, diasDoMesDe, expedienteDoDia, instanteNoDia } from '../.
  * ao parar o mouse sobre ele (horário, cliente, procedimento e situação). Tocar no dia abre a
  * agenda naquele dia; tocar num horário — na célula ou na prévia — abre a agenda já nele.
  *
+ * O painel é branco e opaco, e não de vidro como os outros da tela: sobre o bege do relevo é o
+ * branco que dá contraste aos números. Cor, só nos pontos da situação; o dia de hoje se marca com
+ * o contorno preto e um risco embaixo do número, sem preenchimento.
+ *
  * Tudo sai dos atendimentos que o `App` já assina: nenhuma leitura nova.
  */
 
@@ -77,7 +81,13 @@ const dataLonga = (data: DataISO) =>
 /** Altura de cada linha de horário na célula, com o respiro até a seguinte — ver `cabem`. */
 const ALTURA_DO_HORARIO = 21;
 /** O respiro entre o número do dia e o primeiro horário. */
-const RESPIRO_DO_TOPO = 4;
+const RESPIRO_DO_TOPO = 6;
+
+const SETA =
+  'w-10 h-10 shrink-0 rounded-full border border-line text-ink flex items-center justify-center hover:bg-surface-2 active:bg-surface-2 transition-colors';
+
+const VOLTAR_A_HOJE =
+  'items-center h-10 px-4 shrink-0 rounded-full border border-ink text-ink text-[14px] font-semibold whitespace-nowrap hover:bg-surface-2 active:bg-surface-2 transition-colors animate-fadeIn';
 
 export const AgendaDoMes: React.FC<AgendaDoMesProps> = ({
   atendimentos,
@@ -153,44 +163,44 @@ export const AgendaDoMes: React.FC<AgendaDoMesProps> = ({
   return (
     <section
       aria-labelledby="hoje-agenda-titulo"
-      className="vidro-no-relevo relative z-10 rounded-[26px] lg:rounded-[34px] p-3 sm:p-5 lg:px-6 flex flex-col lg:h-[calc(100dvh-244px)] lg:min-h-[580px]"
+      className="painel-do-calendario relative z-10 rounded-[26px] lg:rounded-[34px] p-3 pb-4 sm:p-5 lg:px-6 flex flex-col lg:h-[calc(100dvh-244px)] lg:min-h-[580px]"
     >
-      {/* Cabeçalho: o mês e as setas; embaixo, o "Voltar a hoje" e o atalho para a agenda */}
-      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between px-1 sm:px-0">
-        <div className="flex items-center gap-1.5 sm:gap-2">
+      {/* Cabeçalho. No celular as setas ficam nas pontas e o mês no meio; do tablet em diante elas
+          vêm juntas, antes do mês. Nos dois, a seta não sai do lugar quando o nome do mês muda de
+          tamanho — dá para tocar várias vezes seguidas. */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0 flex-1 md:flex-none flex items-center justify-between sm:justify-start sm:gap-2">
           <button
             type="button"
             onClick={() => setDeslocamento((d) => d - 1)}
             aria-label="Mês anterior"
-            className="w-10 h-10 shrink-0 rounded-full bg-white/65 border border-white text-ink flex items-center justify-center hover:bg-white transition-colors"
+            className={SETA}
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
           <h2
             id="hoje-agenda-titulo"
-            className="min-w-0 px-1 font-marca text-[18px] sm:text-[22px] lg:text-[28px] leading-none text-brand-deep whitespace-nowrap"
+            className="min-w-0 sm:order-last sm:ml-2 font-marca text-[18px] sm:text-[22px] lg:text-[28px] leading-none text-ink whitespace-nowrap"
           >
             <span className="capitalize">{nomeDoMes}</span>{' '}
-            <span className="text-ink-soft/55">{ano}</span>
+            <span className="text-muted">{ano}</span>
           </h2>
           <button
             type="button"
             onClick={() => setDeslocamento((d) => d + 1)}
             aria-label="Próximo mês"
-            className="w-10 h-10 shrink-0 rounded-full bg-white/65 border border-white text-ink flex items-center justify-center hover:bg-white transition-colors"
+            className={SETA}
           >
             <ChevronRight className="w-5 h-5" />
           </button>
         </div>
 
-        {/* A faixa de baixo fica vazia no mês de hoje; ao passar de mês aparece nela o "Voltar a hoje".
-            No celular ela guarda a altura do botão, para a grade não pular ao trocar de mês. */}
-        <div className="flex items-center gap-2 min-h-10">
+        <div className="hidden sm:flex shrink-0 items-center gap-2">
           {!noMesAtual && (
             <button
               type="button"
               onClick={() => setDeslocamento(0)}
-              className="inline-flex items-center h-10 px-4 shrink-0 rounded-full bg-ink text-cream text-[14px] font-semibold whitespace-nowrap hover:bg-black transition-colors animate-fadeIn"
+              className={`hidden md:inline-flex ${VOLTAR_A_HOJE}`}
             >
               Voltar a hoje
             </button>
@@ -198,7 +208,7 @@ export const AgendaDoMes: React.FC<AgendaDoMesProps> = ({
           <button
             type="button"
             onClick={onAbrirAgenda}
-            className="hidden sm:inline-flex items-center gap-2 h-10 px-4 shrink-0 rounded-full bg-ink text-cream text-[14px] font-semibold whitespace-nowrap hover:bg-black transition-colors"
+            className="inline-flex items-center gap-2 h-10 px-4 shrink-0 rounded-full bg-ink text-cream text-[14px] font-semibold whitespace-nowrap hover:bg-black transition-colors"
           >
             Abrir agenda
             <ArrowRight className="w-4 h-4" aria-hidden />
@@ -207,11 +217,11 @@ export const AgendaDoMes: React.FC<AgendaDoMesProps> = ({
       </div>
 
       {/* Dias da semana */}
-      <div className="grid grid-cols-7 gap-1 sm:gap-1.5 lg:gap-2 mt-4 mb-1.5 lg:mt-5" aria-hidden>
+      <div className="grid grid-cols-7 gap-1 sm:gap-1.5 lg:gap-2 mt-4 mb-2 lg:mt-5" aria-hidden>
         {SEMANA.map((d, i) => (
           <span
             key={i}
-            className="text-center text-[11px] sm:text-[12px] lg:text-[13px] font-bold uppercase tracking-[.16em] text-brand-deep/80"
+            className="text-center text-[12px] lg:text-[13px] font-semibold uppercase sm:tracking-[.12em] text-muted"
           >
             <span className="sm:hidden">{SEMANA_CURTA[i]}</span>
             <span className="hidden sm:inline">{d}</span>
@@ -246,15 +256,21 @@ export const AgendaDoMes: React.FC<AgendaDoMesProps> = ({
             coluna <= 1 ? 'left-0' : coluna >= 5 ? 'right-0' : 'left-1/2 -translate-x-1/2';
           const vertical = linha >= semanas - 2 ? 'bottom-full pb-2' : 'top-full pt-2';
 
-          const fundo = ehHoje
-            ? 'bg-ink text-cream border-ink shadow-[0_18px_36px_-18px_rgba(26,26,26,.85)]'
+          // No celular os dias são só números sobre o branco: 42 caixinhas numa tela estreita viram
+          // ruído. Do tablet em diante a linha fina volta, porque ali o dia guarda uma lista.
+          const caixa = ehHoje
+            ? 'border-ink shadow-[inset_0_0_0_.5px_var(--color-ink)]'
+            : doMes
+            ? 'border-transparent sm:border-line hover:border-ink/35 active:border-ink/35'
+            : 'border-transparent sm:border-line-soft hover:border-ink/35 active:border-ink/35';
+          // Três níveis e nada mais: hoje, o mês, e o que recua (dia fechado ou de outro mês).
+          const corDoNumero = ehHoje
+            ? 'font-bold text-ink'
             : !doMes
-            ? 'bg-white/15 border-white/30 text-ink/35 hover:bg-white/50'
+            ? 'font-medium text-gray-300'
             : fechado
-            ? 'bg-white/25 border-white/40 text-ink/50 hover:bg-white/70'
-            : passou
-            ? 'bg-white/40 border-white/60 text-ink/65 hover:bg-white/85'
-            : 'bg-white/60 border-white/80 text-ink hover:bg-white/95';
+            ? 'font-semibold text-muted'
+            : 'font-semibold text-ink';
 
           const rotuloDoDia = `${dataLonga(dia)}${ehHoje ? ', hoje' : ''}${
             total ? `, ${total} ${total === 1 ? 'atendimento' : 'atendimentos'}` : ', sem atendimento'
@@ -264,31 +280,31 @@ export const AgendaDoMes: React.FC<AgendaDoMesProps> = ({
             <div
               key={dia}
               data-celula
-              className={`dia-do-calendario group relative min-w-0 flex flex-col rounded-xl sm:rounded-2xl border p-1.5 sm:p-2 lg:p-2.5 transition-[background-color,box-shadow] duration-150 hover:z-20 focus-within:z-20 hover:shadow-[0_14px_30px_-18px_rgba(110,73,36,.55)] ${fundo}`}
+              className={`dia-do-calendario group relative min-w-0 flex flex-col rounded-xl sm:rounded-2xl border px-1 pt-2 pb-1.5 sm:p-2 lg:p-2.5 transition-colors duration-150 hover:z-20 focus-within:z-20 ${caixa}`}
             >
               {/* O dia inteiro é o botão que abre a agenda nele; os horários sobem por cima dele. */}
               <button
                 type="button"
                 onClick={() => onAbrirDia(dia)}
                 aria-label={rotuloDoDia}
+                aria-current={ehHoje ? 'date' : undefined}
                 className="absolute inset-0 rounded-[inherit] focus-visible:outline-2 focus-visible:outline-brand focus-visible:outline-offset-2"
               />
 
-              <div data-topo className="flex items-start justify-between gap-1">
+              {/* O número tem posição própria (por causa do risco) e ficaria por cima do botão do dia:
+                  `pointer-events-none` deixa o toque nele passar. */}
+              <div data-topo className="pointer-events-none flex items-center justify-center sm:justify-between gap-1 h-5">
                 <span
-                  className={`font-serif-luxury font-semibold leading-none lining-nums tabular-nums text-[17px] sm:text-[21px] lg:text-[25px] ${
-                    ehHoje
-                      ? 'w-7 h-7 sm:w-8 sm:h-8 lg:w-9 lg:h-9 -m-0.5 rounded-full bg-brand-light text-ink flex items-center justify-center'
-                      : ''
-                  }`}
+                  className={`relative leading-none text-[16px] sm:text-[17px] lg:text-[19px] ${corDoNumero}`}
                 >
                   {Number(dia.slice(8, 10))}
+                  {ehHoje && (
+                    <span aria-hidden className="absolute inset-x-0 -bottom-1 h-0.5 rounded-full bg-ink" />
+                  )}
                 </span>
                 {total > 0 && (
                   <span
-                    className={`hidden sm:inline-flex items-center h-6 px-2 rounded-full text-[12px] font-bold tabular-nums ${
-                      ehHoje ? 'bg-white/15 text-brand-pale' : 'bg-brand/12 text-brand-deep'
-                    }`}
+                    className={`hidden sm:inline text-[12px] font-semibold tabular-nums ${doMes ? 'text-muted' : 'text-gray-400'}`}
                   >
                     {total}
                   </span>
@@ -297,19 +313,16 @@ export const AgendaDoMes: React.FC<AgendaDoMesProps> = ({
 
               {/* Celular: um ponto por horário, até três. */}
               {total > 0 && (
-                <span className="sm:hidden mt-auto mx-auto flex gap-[3px] pb-0.5" aria-hidden>
+                <span className="sm:hidden mt-auto mx-auto flex gap-[3px]" aria-hidden>
                   {lista.slice(0, 3).map((a) => (
-                    <span
-                      key={a.id}
-                      className={`w-[5px] h-[5px] rounded-full ${ehHoje ? 'bg-brand-light' : PONTO[situacaoDe(a).tom]}`}
-                    />
+                    <span key={a.id} className={`w-1.5 h-1.5 rounded-full ${PONTO[situacaoDe(a).tom]}`} />
                   ))}
                 </span>
               )}
 
               {/* Do tablet em diante: os horários que cabem, cada um abrindo a agenda nele. */}
               {total > 0 && cabem > 0 && (
-                <ul className="hidden sm:flex mt-1 flex-col gap-px min-h-0 overflow-hidden -mx-1">
+                <ul className="hidden sm:flex mt-1.5 flex-col gap-px min-h-0 overflow-hidden -mx-1">
                   {mostrados.map((a, i) => {
                     const { tom, rotulo } = situacaoDe(a);
                     const ultimo = i === mostrados.length - 1;
@@ -319,10 +332,12 @@ export const AgendaDoMes: React.FC<AgendaDoMesProps> = ({
                           type="button"
                           onClick={() => onAbrirAtendimento(a)}
                           aria-label={`${a.hora || 'Sem horário'} — ${a.pacienteNome}, ${nomeDosProcedimentos(a)} (${rotulo.toLowerCase()})`}
-                          className={`relative z-10 min-w-0 flex-1 h-5 flex items-center gap-1.5 px-1 rounded-md text-[12.5px] lg:text-[13px] leading-none text-left transition-colors ${
-                            ehHoje ? 'text-cream hover:bg-white/15' : 'text-ink hover:bg-white'
-                          } ${tom === 'danger' ? 'line-through decoration-1 opacity-70' : ''} ${
-                            passou && !ehHoje ? 'opacity-75' : ''
+                          className={`relative z-10 min-w-0 flex-1 h-5 flex items-center gap-1.5 px-1 rounded-md text-[12.5px] lg:text-[13px] leading-none text-left transition-colors hover:bg-surface-2 ${
+                            tom === 'danger'
+                              ? 'line-through decoration-1 text-muted'
+                              : passou || !doMes
+                              ? 'text-ink-soft'
+                              : 'text-ink'
                           }`}
                         >
                           <span aria-hidden className={`w-1.5 h-1.5 rounded-full shrink-0 ${PONTO[tom]}`} />
@@ -333,9 +348,7 @@ export const AgendaDoMes: React.FC<AgendaDoMesProps> = ({
                         {ultimo && resto > 0 && (
                           <span
                             title={`Mais ${resto} ${resto === 1 ? 'horário' : 'horários'} neste dia`}
-                            className={`shrink-0 pr-1 text-[12px] font-bold tabular-nums ${
-                              ehHoje ? 'text-brand-pale' : 'text-brand-deep'
-                            }`}
+                            className="shrink-0 pr-1 text-[12px] font-bold tabular-nums text-ink-soft"
                           >
                             +{resto}
                           </span>
@@ -422,6 +435,18 @@ export const AgendaDoMes: React.FC<AgendaDoMesProps> = ({
         ))}
         <li className="hidden lg:inline ml-auto text-muted">Pare o mouse num dia para ver os horários</li>
       </ul>
+
+      {/* No celular o "Voltar a hoje" vem embaixo da grade: em cima ele pediria uma faixa vazia o
+          tempo todo, ou empurraria os dias ao trocar de mês. */}
+      {!noMesAtual && (
+        <button
+          type="button"
+          onClick={() => setDeslocamento(0)}
+          className={`inline-flex md:hidden self-center mt-3 ${VOLTAR_A_HOJE}`}
+        >
+          Voltar a hoje
+        </button>
+      )}
     </section>
   );
 };
