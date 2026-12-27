@@ -25,7 +25,6 @@ import { BottomSheet, ItemDaFolha } from './common/BottomSheet';
 import { Avatar } from './common/Tinta';
 import { useTravarRolagem, useVoltarFecha } from '../hooks/useVoltarFecha';
 import { ehAbaDasFichas } from '../utils/abasDasFichas';
-import { ehZulia } from '../lib/projetoFirebase';
 
 /**
  * A navegação do celular.
@@ -35,9 +34,8 @@ import { ehZulia } from '../lib/projetoFirebase';
  * em bronze no meio: a barra clara sumia contra o fundo off-white, e o item ativo — bronze sobre
  * bege — mal se distinguia dos outros.
  *
- * Os dois painéis carregam o resto: o **+** as quatro coisas que se criam do zero, e **Mais** as
- * telas de uso esporádico, agrupadas como a clínica pensa nelas — os documentos da paciente de um
- * lado, a gestão da clínica do outro.
+ * Os dois painéis carregam o resto: o **+** as coisas que se criam do zero, e **Mais** as telas de
+ * uso esporádico, numa lista só.
  *
  * Acima de 640px esta barra não existe — lá o trilho lateral manda.
  */
@@ -53,15 +51,13 @@ export type AcaoDeCriacao =
 interface BottomNavProps {
   currentView: AppView;
   onSelectView: (view: AppView) => void;
-  /** Abre as Fichas na aba em que se estava da última vez (anamneses ou relatórios). */
-  onAbrirFichas: () => void;
   onCriar: (acao: AcaoDeCriacao) => void;
   onOpenSettings: () => void;
   onOpenExport: () => void;
   onLogout: () => void;
   /** Agendamentos vencidos sem desfecho — o selo da Agenda. */
   agendamentosPendentesCount?: number;
-  /** A profissional logada — o cartão do topo do "Mais". */
+  /** A profissional logada — o rodapé do "Mais". */
   profissional?: { name: string; specialty?: string; title?: string } | null;
 }
 
@@ -106,62 +102,50 @@ const Destino: React.FC<{
   </button>
 );
 
-/** Linha da lista "Documentos da paciente", no painel escuro. */
+/** Uma linha da lista do "Mais". 60px de altura e a largura toda: qualquer ponto dela é o alvo. */
 const LinhaDoMais: React.FC<{
   icone: React.ElementType;
   titulo: string;
-  sub: string;
-  ativo: boolean;
+  ativo?: boolean;
+  /** A posição na lista — as linhas entram uma depois da outra. */
+  ordem: number;
   onClick: () => void;
-}> = ({ icone: Icone, titulo, sub, ativo, onClick }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    aria-current={ativo ? 'page' : undefined}
-    className="w-full min-h-[60px] flex items-center gap-3.5 border-b border-cream/10 text-left group"
+}> = ({ icone: Icone, titulo, ativo, ordem, onClick }) => (
+  <li
+    className="linha-do-mais border-b border-cream/10 last:border-b-0"
+    style={{ animationDelay: `${ordem * 25}ms` }}
   >
-    <Icone className={`w-[22px] h-[22px] shrink-0 ${ativo ? 'text-brand-pale' : 'text-cream'}`} />
-    <span className="min-w-0 flex-1">
-      <span className={`block text-[16px] font-semibold ${ativo ? 'text-brand-pale' : 'text-white'}`}>
-        {titulo}
-      </span>
-      <span className="block text-[12px] text-cream/70">{sub}</span>
-    </span>
-    <ChevronRight className="w-[18px] h-[18px] shrink-0 text-cream/60 group-hover:text-cream transition-colors" />
-  </button>
-);
-
-/** Quadro da grade "Clínica". */
-const QuadroDoMais: React.FC<{
-  icone: React.ElementType;
-  titulo: string;
-  ativo: boolean;
-  onClick: () => void;
-}> = ({ icone: Icone, titulo, ativo, onClick }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    aria-current={ativo ? 'page' : undefined}
-    className={`rounded-2xl p-3.5 flex flex-col gap-3 text-left transition-colors ${
-      ativo ? 'bg-brand-light/20 text-brand-pale' : 'bg-cream/8 text-cream hover:bg-cream/12'
-    }`}
-  >
-    <Icone className="w-[22px] h-[22px]" />
-    <span className={`text-[14px] font-semibold truncate ${ativo ? 'text-brand-pale' : 'text-white'}`}>
-      {titulo}
-    </span>
-  </button>
+    <button
+      type="button"
+      onClick={onClick}
+      aria-current={ativo ? 'page' : undefined}
+      className={`w-full min-h-[60px] flex items-center gap-3 min-[360px]:gap-4 text-left transition-opacity active:opacity-60 ${
+        ativo ? 'text-brand-pale' : 'text-white'
+      }`}
+    >
+      <Icone className="w-[22px] h-[22px] shrink-0 text-brand-light" strokeWidth={1.8} aria-hidden />
+      <span className="min-w-0 flex-1 text-[16px] min-[360px]:text-[17px] font-semibold truncate">{titulo}</span>
+      {ativo ? (
+        <span aria-hidden className="w-2 h-2 mr-[5px] shrink-0 rounded-full bg-brand-light" />
+      ) : (
+        <ChevronRight className="w-[18px] h-[18px] shrink-0 text-cream/45" aria-hidden />
+      )}
+    </button>
+  </li>
 );
 
 /**
- * O "Mais", em tela cheia e escuro. Fecha pelo X, pelo Esc e pelo voltar do celular.
+ * O "Mais", em tela cheia e escuro: uma lista de links e, no rodapé, quem está logada e o Sair.
+ *
+ * Uma lista só, sem grupos nem quadros: são poucos destinos, e em coluna os nomes cabem inteiros e
+ * se leem de uma passada. O Sair fica à parte para não ser tocado no lugar de um link. Fecha pelo
+ * X, pelo Esc e pelo voltar do celular.
  */
 const PainelMais: React.FC<{
   aberto: boolean;
   onFechar: () => void;
   currentView: AppView;
   ir: (view: AppView) => void;
-  abrirFichas: () => void;
   profissional?: BottomNavProps['profissional'];
   onOpenSettings: () => void;
   onOpenExport: () => void;
@@ -171,7 +155,6 @@ const PainelMais: React.FC<{
   onFechar,
   currentView,
   ir,
-  abrirFichas,
   profissional,
   onOpenSettings,
   onOpenExport,
@@ -193,6 +176,48 @@ const PainelMais: React.FC<{
 
   const especialidade = profissional?.specialty || profissional?.title;
 
+  const fecharE = (acao: () => void) => () => {
+    onFechar();
+    acao();
+  };
+
+  const links: { titulo: string; icone: React.ElementType; ativo?: boolean; onClick: () => void }[] = [
+    {
+      titulo: 'Anamneses',
+      icone: ClipboardList,
+      ativo: currentView === 'anamnesis',
+      onClick: () => ir('anamnesis'),
+    },
+    // O relatório é o registro de cada atendimento, inclusive o da Avaliação.
+    {
+      titulo: 'Relatórios / Atendimentos',
+      icone: NotebookPen,
+      ativo: currentView === 'acompanhamento',
+      onClick: () => ir('acompanhamento'),
+    },
+    // Para todas, e abre nos orçamentos. A administradora tem também o painel.
+    {
+      titulo: 'Financeiro',
+      icone: Wallet,
+      ativo: currentView === 'financeiro' || currentView === 'quotes',
+      onClick: () => ir('quotes'),
+    },
+    {
+      titulo: 'Procedimentos',
+      icone: Syringe,
+      ativo: currentView === 'procedures',
+      onClick: () => ir('procedures'),
+    },
+    { titulo: 'Estoque', icone: Package, ativo: currentView === 'estoque', onClick: () => ir('estoque') },
+    { titulo: 'Compartilhar catálogo', icone: Share2, onClick: fecharE(onOpenExport) },
+    {
+      titulo: 'Configurações',
+      icone: Settings,
+      ativo: currentView === 'settings',
+      onClick: fecharE(onOpenSettings),
+    },
+  ];
+
   return (
     <div
       role="dialog"
@@ -200,102 +225,41 @@ const PainelMais: React.FC<{
       aria-label="Mais"
       className="sm:hidden fixed inset-0 z-[60] bg-ink text-cream overflow-y-auto overscroll-contain animate-fadeIn"
     >
-      <div className="px-5 pt-[max(16px,env(safe-area-inset-top))] pb-[max(24px,env(safe-area-inset-bottom))] flex flex-col gap-5">
+      <div className="min-h-full px-6 pt-[max(16px,env(safe-area-inset-top))] pb-[max(20px,env(safe-area-inset-bottom))] flex flex-col">
         <div className="flex items-center justify-between pt-2">
           <h2 className="font-serif-luxury text-[34px] font-semibold leading-[1.1] text-white">Mais</h2>
           <button
             type="button"
             onClick={onFechar}
             aria-label="Fechar"
-            className="w-10 h-10 rounded-full bg-cream/10 text-cream flex items-center justify-center hover:bg-cream/20 transition-colors"
+            className="w-11 h-11 rounded-full bg-cream/10 text-cream flex items-center justify-center hover:bg-cream/20 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* A profissional logada, com o atalho das configurações — antes o engrenagem ficava perdida
-            no fim da lista. */}
-        <button
-          type="button"
-          onClick={() => {
-            onFechar();
-            onOpenSettings();
-          }}
-          className="flex items-center gap-3 rounded-[18px] bg-cream/8 p-3.5 text-left hover:bg-cream/12 transition-colors"
-        >
-          <Avatar nome={profissional?.name || (ehZulia ? 'Clínica' : 'La Vie')} tom="ouro" letras={2} />
+        <ul className="mt-4 mb-6">
+          {links.map((link, i) => (
+            <LinhaDoMais key={link.titulo} {...link} ordem={i} />
+          ))}
+        </ul>
+
+        <div className="mt-auto pt-4 border-t border-cream/10 flex items-center gap-3">
+          {profissional?.name && <Avatar nome={profissional.name} tom="ouro" letras={2} tamanho={40} />}
           <span className="min-w-0 flex-1">
-            <span className="block text-[15px] font-bold text-white truncate">
-              {profissional?.name || 'Configurações da clínica'}
-            </span>
-            <span className="block text-[13px] text-cream/75 truncate">
-              {especialidade || 'Dados da clínica, equipe e agenda'}
-            </span>
+            {profissional?.name && (
+              <span className="block text-[14px] font-semibold text-white truncate">{profissional.name}</span>
+            )}
+            {especialidade && (
+              <span className="block text-[12px] text-cream/70 truncate">{especialidade}</span>
+            )}
           </span>
-          <Settings className="w-5 h-5 shrink-0 text-cream" aria-label="Configurações" />
-        </button>
-
-        <div>
-          <p className="text-[13px] font-semibold text-brand-light">Documentos da paciente</p>
-          {/* As fichas — anamnese e relatório (o registro de cada atendimento, inclusive o da
-              Avaliação), abas de uma tela só. Os orçamentos moram no Financeiro, logo abaixo. */}
-          <div className="flex flex-col">
-            <LinhaDoMais
-              icone={ClipboardList}
-              titulo="Fichas"
-              sub="Anamneses e relatórios"
-              ativo={ehAbaDasFichas(currentView)}
-              onClick={abrirFichas}
-            />
-          </div>
-        </div>
-
-        <div>
-          <p className="text-[13px] font-semibold text-brand-light mb-2.5">Clínica</p>
-          <div className="grid gap-2.5 grid-cols-3">
-            <QuadroDoMais
-              icone={Syringe}
-              titulo="Procedimentos"
-              ativo={currentView === 'procedures'}
-              onClick={() => ir('procedures')}
-            />
-            <QuadroDoMais
-              icone={Package}
-              titulo="Estoque"
-              ativo={currentView === 'estoque'}
-              onClick={() => ir('estoque')}
-            />
-            {/* Para todas, e abre nos orçamentos. A administradora tem também o painel. */}
-            <QuadroDoMais
-              icone={Wallet}
-              titulo="Financeiro"
-              ativo={currentView === 'financeiro' || currentView === 'quotes'}
-              onClick={() => ir('quotes')}
-            />
-          </div>
-        </div>
-
-        <div className="flex gap-2.5">
           <button
             type="button"
-            onClick={() => {
-              onFechar();
-              onOpenExport();
-            }}
-            className="flex-1 h-12 rounded-[14px] border border-cream/20 text-[14px] font-semibold text-cream flex items-center justify-center gap-2 hover:border-cream/40 transition-colors"
+            onClick={fecharE(onLogout)}
+            className="h-11 -mr-2 px-3 shrink-0 rounded-full text-[14px] font-semibold text-[#FECACA] flex items-center gap-2 hover:bg-cream/8 active:bg-cream/8 transition-colors"
           >
-            <Share2 className="w-4 h-4" />
-            Catálogo
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              onFechar();
-              onLogout();
-            }}
-            className="flex-1 h-12 rounded-[14px] border border-[rgba(254,202,202,.35)] text-[14px] font-semibold text-[#FECACA] flex items-center justify-center gap-2 hover:border-[rgba(254,202,202,.6)] transition-colors"
-          >
-            <LogOut className="w-4 h-4" />
+            <LogOut className="w-[18px] h-[18px]" aria-hidden />
             Sair
           </button>
         </div>
@@ -307,7 +271,6 @@ const PainelMais: React.FC<{
 export const BottomNav: React.FC<BottomNavProps> = ({
   currentView,
   onSelectView,
-  onAbrirFichas,
   onCriar,
   onOpenSettings,
   onOpenExport,
@@ -329,12 +292,6 @@ export const BottomNav: React.FC<BottomNavProps> = ({
 
   const ir = (view: AppView) => {
     onSelectView(view);
-    setMaisAberto(false);
-    window.scrollTo({ top: 0 });
-  };
-
-  const abrirFichas = () => {
-    onAbrirFichas();
     setMaisAberto(false);
     window.scrollTo({ top: 0 });
   };
@@ -441,7 +398,6 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         onFechar={() => setMaisAberto(false)}
         currentView={currentView}
         ir={ir}
-        abrirFichas={abrirFichas}
         profissional={profissional}
         onOpenSettings={onOpenSettings}
         onOpenExport={onOpenExport}
