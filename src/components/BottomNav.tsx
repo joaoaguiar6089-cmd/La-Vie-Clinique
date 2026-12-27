@@ -347,6 +347,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   return (
     <>
       <nav
+        data-barra-inferior
         aria-label="Navegação principal"
         className="sm:hidden fixed inset-x-4 bottom-[max(16px,env(safe-area-inset-bottom))] z-40 h-[68px] rounded-[24px] bg-ink px-1.5 flex items-center shadow-[0_12px_30px_rgba(26,26,26,.3)]"
       >
