@@ -51,6 +51,10 @@ acaba no meio da tela, onde a mão não chega sem trocar a pegada do aparelho.
 - O **⋯** de cada item da linha do tempo, no celular (`ItemDaLinhaDoTempo`)
 - `AgendaDetalheModal`, `NewPatientModal`, `QuoteShareModal`, `ShareAnamnesisLinkModal`
 
+A exceção é o resumo do dia no calendário da tela Hoje (`QuadroDoDia`, em `AgendaDoMes`): no toque
+ele abre num quadro pequeno ao lado do dia, e não numa folha. É a mesma prévia que o mouse mostra no
+computador, e o calendário precisa continuar à vista para passar de um dia ao outro.
+
 ## Continua diálogo centralizado
 
 Sem mudança, porque não são formulário nem escolha: são **superfície de trabalho** ou

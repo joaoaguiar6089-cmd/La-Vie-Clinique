@@ -530,8 +530,8 @@
 }
 
 /* A prévia do dia no calendário: aparece ao parar o mouse sobre o dia (com um respiro, para não
-   piscar enquanto o mouse atravessa a grade) e some quando ele sai. No toque não existe: tocar no
-   dia já abre a agenda. */
+   piscar enquanto o mouse atravessa a grade) e some quando ele sai. No toque ela não existe: tocar
+   no dia abre o mesmo resumo num quadro (`QuadroDoDia`, em `AgendaDoMes`). */
 .previa-do-dia {
   opacity: 0;
   visibility: hidden;
@@ -557,6 +557,18 @@
 
 @media (prefers-reduced-motion: reduce) {
   .previa-do-dia { transform: none; }
+}
+
+/* Lista que rola por dentro de um quadro branco: uma sombra na borda de cima ou de baixo enquanto
+   houver mais itens daquele lado — no celular não há barra de rolagem à vista para avisar. As duas
+   primeiras camadas rolam com a lista e tampam a sombra quando ela chega à ponta. */
+.lista-que-continua {
+  background:
+    linear-gradient(var(--color-card) 40%, transparent) top / 100% 36px no-repeat local,
+    linear-gradient(transparent, var(--color-card) 60%) bottom / 100% 36px no-repeat local,
+    linear-gradient(rgba(60, 40, 20, .16), transparent) top / 100% 14px no-repeat scroll,
+    linear-gradient(transparent, rgba(60, 40, 20, .16)) bottom / 100% 14px no-repeat scroll,
+    var(--color-card);
 }
 
 /* ==========================================================================
