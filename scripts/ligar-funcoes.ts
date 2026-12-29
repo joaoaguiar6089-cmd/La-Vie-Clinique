@@ -17,10 +17,12 @@
  *   5. confere de novo.
  * Rodar outra vez não faz mal: o que já está pronto fica como está.
  *
- *   npx tsx scripts/ligar-funcoes.ts                      ENSAIO: lê, soma e diz o que faria
- *   npx tsx scripts/ligar-funcoes.ts --gravar             faz, em todas as clínicas
- *   npx tsx scripts/ligar-funcoes.ts --id <clinicaId>     só uma (com ou sem --gravar)
- *   (+ --emulador: nos emuladores locais)
+ *   npx tsx scripts/ligar-funcoes.ts --producao              ENSAIO: lê, soma e diz o que faria
+ *   npx tsx scripts/ligar-funcoes.ts --producao --gravar     faz, em todas as clínicas
+ *   (+ --id <clinicaId>: só uma; --emulador no lugar de --producao: nos emuladores locais)
+ *
+ * O destino é sempre dito. Até o ensaio lê cadastros de verdade, então rodar sem dizer onde não faz
+ * nada — nem com a credencial de produção no ambiente.
  *
  * ANTES: publicar o site novo (Google AI Studio) e depois as regras (`npm run publicar-regras --
  * --projeto zulia`). Com as regras antigas no ar as coleções novas ficariam fechadas para todo
@@ -29,6 +31,7 @@
  * Só mostra contagens e somas: nenhum nome, nenhuma foto. Credencial: ZULIA_CLIENT_EMAIL e
  * ZULIA_PRIVATE_KEY.
  */
+import { basename } from 'node:path';
 import { FieldValue, type DocumentReference, type Firestore } from 'firebase-admin/firestore';
 import { getSecurityRules } from 'firebase-admin/security-rules';
 import { DOCUMENTO_DA_BASE } from '../server/clinicasNovas';
@@ -255,6 +258,9 @@ async function main() {
   const gravar = process.argv.includes('--gravar');
   const i = process.argv.indexOf('--id');
   const so = i >= 0 ? process.argv[i + 1] : undefined;
+  if (pediuEmulador() === process.argv.includes('--producao')) {
+    throw new Error('Diga onde: --emulador ou --producao.');
+  }
   const zulia = abrirZulia({ emulador: pediuEmulador() });
   try {
     if (gravar && !(await regrasProntas(zulia))) {
@@ -296,7 +302,9 @@ async function main() {
   }
 }
 
-if (process.argv[1] && /ligar-funcoes\.ts$/.test(process.argv[1])) {
+// Só como programa, e pelo nome inteiro: `verificar-ligar-funcoes.ts` também termina assim, e importar
+// este arquivo não pode abrir banco nenhum.
+if (process.argv[1] && basename(process.argv[1]) === 'ligar-funcoes.ts') {
   main().catch((e) => {
     console.error(`\nParou: ${(e as Error).message}`);
     process.exitCode = 1;

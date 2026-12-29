@@ -688,9 +688,9 @@ quebra nada. A ordem:
 1. **João** publica o site pelo Google AI Studio.
 2. **Claude** publica as regras: `npm run publicar-regras -- --projeto zulia`. As antigas recusariam
    as coleções novas, então o script do passo 4 não grava sem elas.
-3. **Claude** roda o ensaio, que só lê: `npx tsx scripts/ligar-funcoes.ts`. Mostra quantos registros
+3. **Claude** roda o ensaio, que só lê: `npx tsx scripts/ligar-funcoes.ts --producao`. Mostra quantos registros
    seriam movidos e quanto somam, sem nome nem foto.
-4. **Claude** roda `npx tsx scripts/ligar-funcoes.ts --gravar`. Em cada clínica, ele copia, confere os
+4. **Claude** roda `npx tsx scripts/ligar-funcoes.ts --producao --gravar`. Em cada clínica, ele copia, confere os
    totais, liga, tira os campos antigos e confere de novo. Se a cópia não bater, para antes de ligar.
    Depois de todas, as clínicas novas já nascem prontas (`plataforma/base`).
 
