@@ -29,6 +29,9 @@ import {
 } from '../server/fichaPublica';
 import { sincronizarEquipe } from '../server/equipe';
 import { ehDaEquipe, mesmaEquipe, uidsDaEquipe } from '../src/utils/equipe';
+import { jsonEstavel, sha256 } from '../server/provaDeAceite';
+import { textoDoAceiteDaAnamnese } from '../src/utils/consentTerm';
+import { textoDoCodigo } from '../src/utils/documentosDaClinica';
 
 let falhas = 0;
 const ok = (nome: string, condicao: boolean, extra = '') => {
@@ -100,16 +103,18 @@ ok('lista ausente não é a mesma', !mesmaEquipe(undefined, ['a']));
 console.log('\nCredencial do servidor');
 const CHAVE_FALSA = '-----BEGIN PRIVATE KEY-----\\nQUJD\\nREVG\\n-----END PRIVATE KEY-----\\n';
 ok('chave com \\n escrito vira chave', normalizarChave(`"${CHAVE_FALSA}",`).startsWith('-----BEGIN PRIVATE KEY-----\nQUJDREVG\n'));
-ok('sem variáveis, sem credencial', credencialDoAmbiente({}) === null);
-ok('e-mail sem chave não vale', credencialDoAmbiente({ FIREBASE_ADMIN_EMAIL: 'a@b.iam.gserviceaccount.com' }) === null);
+// Os nomes das variáveis dependem do projeto; aqui, os do modo antigo, qualquer que seja o do ambiente.
+const doAmbiente = (env: NodeJS.ProcessEnv) => credencialDoAmbiente(env, 'FIREBASE_ADMIN');
+ok('sem variáveis, sem credencial', doAmbiente({}) === null);
+ok('e-mail sem chave não vale', doAmbiente({ FIREBASE_ADMIN_EMAIL: 'a@b.iam.gserviceaccount.com' }) === null);
 ok(
   'e-mail e chave valem',
-  credencialDoAmbiente({ FIREBASE_ADMIN_EMAIL: 'a@b.iam.gserviceaccount.com', FIREBASE_ADMIN_CHAVE: CHAVE_FALSA })?.clientEmail ===
+  doAmbiente({ FIREBASE_ADMIN_EMAIL: 'a@b.iam.gserviceaccount.com', FIREBASE_ADMIN_CHAVE: CHAVE_FALSA })?.clientEmail ===
     'a@b.iam.gserviceaccount.com'
 );
 ok(
   'JSON inteiro vale',
-  credencialDoAmbiente({
+  doAmbiente({
     FIREBASE_ADMIN_CREDENCIAL: JSON.stringify({ client_email: 'c@d.iam.gserviceaccount.com', private_key: CHAVE_FALSA, project_id: 'p' }),
   })?.projectId === 'p'
 );
@@ -136,7 +141,10 @@ async function comBanco(db: Firestore) {
 
   // Uma clínica de mentira.
   await db.doc('anamnesis_templates/tpl-botox').set({ procedimentoNome: 'Botox', procedimentoId: 'proc-botox' });
-  await db.doc('anamnesis_templates/tpl-laser').set({ procedimentoNome: 'Laser' });
+  const TERMO = { termoConsentimentoAtivo: true, termoConsentimentoSecoes: [{ id: 's1', titulo: 'Riscos', texto: 'Pode haver vermelhidão.', ativo: true }] };
+  await db.doc('anamnesis_templates/tpl-laser').set({ procedimentoNome: 'Laser', ...TERMO });
+  /** O que a página manda: o termo da ficha-modelo, como estava na tela. */
+  const aceiteDe = (modelo: object = {}) => ({ aceito: true, texto: textoDoAceiteDaAnamnese(modelo as never) });
   await db.doc('patients/pat-ana').set({ nome: 'Ana', cpf: '11122233344', dataNascimento: '1990-01-01', angulosAntesDepois: [{ a: 1 }] });
   await db.doc('patients/pat-velha').set({ nome: 'Ana (duplicada)', juntadoA: 'pat-ana' });
   await db.doc('patients/pat-bia').set({ nome: 'Bia' });
@@ -206,8 +214,10 @@ async function comBanco(db: Firestore) {
       id: 'rec-escolhido-pelo-navegador', pacienteId: 'pat-ana', respostasGerais: { g1: 'sim' }, respostasEspecificas: {},
       respostasProfissional: { invadido: true }, encerradaEm: '2026-01-01', procedimentoNome: 'Outro nome',
       fotoPacienteUrl: 'https://malicioso.example/a.jpg',
+      aceite: { provaId: 'inventada' },
     },
-  });
+    aceite: aceiteDe(),
+  }, new Date('2026-03-01T12:00:00Z'), { ip: '203.0.113.5', ipsDoCaminho: '203.0.113.5, 10.0.0.1', aparelho: 'Celular' });
   ok('id gerado pelo servidor', n.ficha.id.startsWith('rec-') && n.ficha.id !== 'rec-escolhido-pelo-navegador' && n.ficha.id.length > 30);
   ok('cadastro novo, não o da Ana', n.ficha.pacienteId !== 'pat-ana' && String(n.ficha.pacienteId).startsWith('pat-'));
   ok('campo da profissional não entra', n.ficha.respostasProfissional === undefined);
@@ -218,6 +228,23 @@ async function comBanco(db: Firestore) {
   const carla = (await db.doc(`patients/${n.ficha.pacienteId}`).get()).data();
   ok('cadastro criado com CPF', carla?.cpf === '99988877766' && !!carla?.createdAt);
 
+  console.log('\nO aceite do termo');
+  const provaDaCarla = (await db.doc(`document_acceptances/${n.ficha.aceite?.provaId}`).get()).data();
+  ok('a ficha aponta para a prova, e não para a que o navegador disse', !!provaDaCarla && n.ficha.aceite?.provaId !== 'inventada');
+  ok('a prova diz de quem, de qual ficha e de onde', provaDaCarla?.documentoId === n.ficha.id && provaDaCarla?.nome === 'Carla' && provaDaCarla?.cpf === '99988877766' && provaDaCarla?.ip === '203.0.113.5' && provaDaCarla?.aparelho === 'Celular' && provaDaCarla?.em === '2026-03-01T12:00:00.000Z' && provaDaCarla?.identidade === 'link');
+  ok('guarda o texto aceito, com o código dele', provaDaCarla?.texto === textoDoAceiteDaAnamnese(null) && provaDaCarla?.codigo === sha256(textoDoCodigo({ titulo: provaDaCarla!.titulo, versao: 1, texto: provaDaCarla!.texto })) && n.ficha.aceite?.codigo === provaDaCarla?.codigo);
+  ok('e o código das respostas', /^[0-9a-f]{64}$/.test(provaDaCarla?.codigoDasRespostas || ''));
+  ok('a ordem dos campos não muda o código', jsonEstavel({ b: 1, a: [2, { d: 3, c: undefined }] }) === '{"a":[2,{"d":3}],"b":1}');
+  const contar = async () => (await db.collection('document_acceptances').count().get()).data().count;
+  const provasAntes = await contar();
+  const nova = { anamnese: 'tpl-laser', dadosPaciente: { nome: 'Dora' }, dadosFicha: { respostasGerais: {} } };
+  await lancaCom('sem o aceite, a ficha não é gravada', 'aceite-obrigatorio', () => salvarFicha(db, nova));
+  await lancaCom('aceite que não é "sim" não vale', 'aceite-obrigatorio', () => salvarFicha(db, { ...nova, aceite: { ...aceiteDe(TERMO), aceito: 'true' } }));
+  await lancaCom('termo diferente do da clínica é recusado', 'termo-mudou', () => salvarFicha(db, { ...nova, aceite: aceiteDe() }));
+  ok('nenhuma dessas deixou prova', (await contar()) === provasAntes);
+  const dora = await salvarFicha(db, { ...nova, aceite: aceiteDe(TERMO) });
+  ok('com o termo da clínica, grava', ((await db.doc(`document_acceptances/${dora.ficha.aceite?.provaId}`).get()).data()?.texto || '').includes('Pode haver vermelhidão.'));
+
   console.log('\nSalvar ficha existente');
   const u = await salvarFicha(db, {
     ficha: 'rec-anotada',
@@ -227,7 +254,9 @@ async function comBanco(db: Firestore) {
       respostasProfissional: {}, fotoModeloAnotadaUrl: null, areasConfirmadas: [], arquivoDe: null,
       fotoModeloUrl: '/modelo-m.jpg', areasSolicitadas: [{ procedureId: 'p', nomeCurto: 'Buço' }],
     },
+    aceite: aceiteDe(TERMO),
   });
+  ok('voltar para corrigir também pede o aceite', !!u.ficha.aceite?.provaId);
   ok('respostas da paciente gravadas', u.ficha.respostasGerais?.g1 === 'y' && u.ficha.respostasEspecificas?.e1 === 'z');
   ok('respostas da profissional intactas', u.ficha.respostasProfissional?.dose === '20U');
   ok('anotação intacta', u.ficha.fotoModeloAnotadaUrl === 'https://firebasestorage.googleapis.com/anot.jpg');
@@ -249,7 +278,7 @@ async function comBanco(db: Firestore) {
   console.log('\nSalvar pelo link do modelo com paciente');
   const m = await salvarFicha(db, {
     anamnese: 'tpl-botox', paciente: 'pat-velha',
-    dadosPaciente: { nome: 'Ana' }, dadosFicha: { respostasGerais: { g1: 'depois' } },
+    dadosPaciente: { nome: 'Ana' }, dadosFicha: { respostasGerais: { g1: 'depois' } }, aceite: aceiteDe(),
   });
   ok('atualiza a ficha que já existia', m.ficha.id === 'rec-aberta' && m.ficha.respostasGerais?.g1 === 'depois');
   const ana = (await db.doc('patients/pat-ana').get()).data();

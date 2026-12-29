@@ -20,6 +20,7 @@ import { createRequire } from 'node:module';
 import { abrirZulia } from './zuliaAdmin';
 import { buildPublicLink } from '../src/utils/publicLinks';
 import { modoPlataforma } from '../src/lib/projetoFirebase';
+import { textoDoAceiteDaAnamnese } from '../src/utils/consentTerm';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const { chromium } = createRequire(import.meta.url)('playwright') as { chromium: any };
@@ -97,8 +98,9 @@ async function main() {
     const raiz = (await adm.db.listCollections()).map((c) => c.id);
     ok('nada vai para clinicas/', !raiz.includes('clinicas'), raiz.join(','));
     await pagina.waitForTimeout(1500);
-    const texto = await pagina.locator('body').innerText();
-    ok('o painel abre com a La Vie', /La Vie/.test(texto));
+    // No menu, a clínica aparece como o logo ou as iniciais: o nome é o do botão.
+    ok('o painel abre com a La Vie', (await pagina.getByRole('button', { name: /La Vie.* — ir para Hoje/ }).count()) > 0);
+    ok('sem a tela Documentos, que é só da plataforma', (await pagina.getByRole('button', { name: 'Documentos' }).count()) === 0);
     const status = await (await fetch(`${SITE}/api/ficha-publica/status`)).json();
     ok('o status do servidor é o de sempre (equipe sincronizada)', status.equipeSincronizada === true && status.modo === undefined, JSON.stringify(status));
 
@@ -117,7 +119,7 @@ async function main() {
     const salvar = await fetch(`${SITE}/api/ficha-publica/salvar`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ anamnese: modelo.id, dadosPaciente: { nome: 'Paciente Legado' }, dadosFicha: { respostasGerais: {} } }),
+      body: JSON.stringify({ anamnese: modelo.id, dadosPaciente: { nome: 'Paciente Legado' }, dadosFicha: { respostasGerais: {} }, aceite: { aceito: true, texto: textoDoAceiteDaAnamnese(modelo.data()) } }),
     });
     const salva = (await salvar.json()) as { ficha?: { id: string } };
     ok('a ficha enviada vai para a raiz', salvar.ok && !!salva.ficha && (await adm.db.doc(`anamnesis_records/${salva.ficha.id}`).get()).exists);

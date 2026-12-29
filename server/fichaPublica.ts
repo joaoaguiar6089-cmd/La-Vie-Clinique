@@ -10,6 +10,10 @@ import { caminhoDaColecao, clinicaDoPedido, colecaoDaClinica } from './clinicas'
 import { bancoAdmin, credencialDoAmbiente } from './firebaseAdmin';
 import { UID_DA_CLIENTE } from '../src/utils/historico';
 import { baseComFuncoes, registroDoHistorico } from './historico';
+import { jsonEstavel, origemDoPedido, PROVAS, provaParaGravar, sha256, type OrigemDoPedido } from './provaDeAceite';
+import type { AnamnesisTemplate, ProvaDoAceite } from '../src/types';
+import { textoDoAceiteDaAnamnese } from '../src/utils/consentTerm';
+import { textoDoCodigo } from '../src/utils/documentosDaClinica';
 
 /**
  * A ficha de anamnese que a paciente abre pelo link, sem login — agora pelo servidor.
@@ -29,6 +33,8 @@ import { baseComFuncoes, registroDoHistorico } from './historico';
  *   - grava só os campos que a paciente preenche. O que é da equipe (respostas da profissional,
  *     anotações nas fotos, áreas confirmadas, arquivo) nunca é sobrescrito por esta rota;
  *   - gera os ids das fichas e cadastros novos, aleatórios, em vez de aceitar os do navegador;
+ *   - só aceita a ficha com o aceite do termo, e grava a prova dele: o texto exato, data, IP,
+ *     aparelho e o código das respostas (`document_acceptances`, ver `server/provaDeAceite.ts`);
  *   - limita pedidos por endereço, para ninguém sair testando links.
  *
  * O resto da página — ficha-modelo, perguntas gerais, perfil público da clínica — continua lido
@@ -336,12 +342,15 @@ export interface PedidoSalvar {
   paciente?: unknown;
   dadosPaciente?: unknown;
   dadosFicha?: unknown;
+  /** O aceite do termo: `aceito` e o `texto` que ela tinha na tela. Sem isto a ficha não é gravada. */
+  aceite?: unknown;
 }
 
 export async function salvarFicha(
   onde: Firestore | LugarDaClinica,
   pedido: PedidoSalvar,
-  agora: Date = new Date()
+  agora: Date = new Date(),
+  origem?: OrigemDoPedido
 ): Promise<{ ficha: Doc }> {
   const l = lugarDe(onde);
   const cadastro = dadosDoCadastro(pedido.dadosPaciente);
@@ -375,6 +384,14 @@ export async function salvarFicha(
   }
 
   if (existente && fechada(existente)) throw new ErroDaFicha(409, 'ficha-fechada');
+
+  // O termo é o da ficha-modelo no banco. Se o texto que ela leu for outro, a clínica o mudou
+  // enquanto ela preenchia: ela precisa reler antes de aceitar.
+  const aceite = ehObjetoSimples(pedido.aceite) ? pedido.aceite : {};
+  if (aceite.aceito !== true) throw new ErroDaFicha(400, 'aceite-obrigatorio');
+  const modeloDoTermo = modelo || (existente?.templateId ? await lerDoc(l, MODELOS, String(existente.templateId)) : null);
+  const textoAceito = textoDoAceiteDaAnamnese(modeloDoTermo as unknown as AnamnesisTemplate | null);
+  if (aceite.texto !== textoAceito) throw new ErroDaFicha(409, 'termo-mudou');
   if (existente?.pacienteId) pacienteId = String(existente.pacienteId);
 
   // O cadastro: o que já existe (seguindo uma junção feita depois do envio do link) ou um novo.
@@ -441,6 +458,30 @@ export async function salvarFicha(
   // `fotoUrl` é o espelho antigo de `fotoPacienteUrl` — ver `saveAnamnesisRecord`.
   if (fotoPacienteUrl) dadosDaFicha.fotoUrl = FieldValue.delete();
 
+  // A prova do aceite nasce junto com a ficha. Cada envio tem a sua; a ficha aponta para a última.
+  const provaRef = col(l, PROVAS).doc(crypto.randomUUID());
+  const tituloDoAceite = `Anamnese · ${dadosDaFicha.procedimentoNome || existente?.procedimentoNome || 'Ficha'}`;
+  const prova: ProvaDoAceite = {
+    id: provaRef.id,
+    tipo: 'ficha',
+    documentoId: fichaRef.id,
+    pacienteId: pacienteFinal,
+    titulo: tituloDoAceite,
+    versao: 1,
+    nivel: 'simples',
+    texto: textoAceito,
+    codigo: sha256(textoDoCodigo({ titulo: tituloDoAceite, versao: 1, texto: textoAceito })),
+    nome: cadastro.nome,
+    cpf: cadastro.cpf,
+    em: agoraIso,
+    identidade: 'link',
+    ip: origem?.ip,
+    ipsDoCaminho: origem?.ipsDoCaminho,
+    aparelho: origem?.aparelho,
+    codigoDasRespostas: sha256(jsonEstavel(respostas)),
+  };
+  dadosDaFicha.aceite = { provaId: prova.id, em: prova.em, codigo: prova.codigo };
+
   const gravacaoDoCadastro = { ...cadastro, updatedAt: agoraIso, ...(pacienteExiste ? {} : { createdAt: agoraIso }) };
 
   // No histórico da clínica, com a própria cliente como autora: que ela enviou, nunca o que respondeu.
@@ -468,6 +509,7 @@ export async function salvarFicha(
       if (!cabeMaisUm(clinica.plano, 'clientes', usoDe(clinica))) throw new ErroDaFicha(409, 'limite-de-clientes');
       tx.set(pacienteRef, gravacaoDoCadastro, { merge: true });
       tx.set(fichaRef, dadosDaFicha, { merge: true });
+      tx.create(provaRef, provaParaGravar(prova));
       tx.update(clinicaRef, { 'uso.clientes': FieldValue.increment(1), 'uso.ultimoCliente': pacienteFinal });
       const registro = historico(clinica);
       if (registro) tx.set(...registro);
@@ -478,6 +520,7 @@ export async function salvarFicha(
     if (registro) lote.set(...registro);
     lote.set(pacienteRef, gravacaoDoCadastro, { merge: true });
     lote.set(fichaRef, dadosDaFicha, { merge: true });
+    lote.create(provaRef, provaParaGravar(prova));
     await lote.commit();
   }
 
@@ -634,7 +677,7 @@ export function criarRotasFichaPublica(opcoes: OpcoesDasRotas = {}): Router {
     const lugar = lugarDoPedido(db, req, res);
     if (!lugar) return;
     try {
-      res.set('Cache-Control', 'no-store').json(await salvarFicha(lugar, req.body || {}));
+      res.set('Cache-Control', 'no-store').json(await salvarFicha(lugar, req.body || {}, new Date(), origemDoPedido(req)));
     } catch (erro) {
       responderErro(res, erro, 'salvar');
     }

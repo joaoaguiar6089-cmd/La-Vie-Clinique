@@ -26,7 +26,7 @@ interface CampoComListaProps {
   valor?: string;
   onEscolher: (o: OpcaoDaLista) => void;
   /** Usar o digitado como está. */
-  textoLivre: { rotulo: (texto: string) => string; detalhe?: string; onUsar: (texto: string) => void };
+  textoLivre?: { rotulo: (texto: string) => string; detalhe?: string; onUsar: (texto: string) => void };
   /** O X que esvazia o campo — aparece com algo preenchido. */
   onLimpar?: () => void;
   rotuloDoLimpar?: string;
@@ -145,13 +145,15 @@ export const CampoComLista: React.FC<CampoComListaProps> = ({
             onEscolher(o);
             avisarMudanca(gatilhoRef.current);
           }}
-          textoLivre={{
-            ...textoLivre,
-            onUsar: (t) => {
-              textoLivre.onUsar(t);
-              avisarMudanca(gatilhoRef.current);
-            },
-          }}
+          textoLivre={
+            textoLivre && {
+              ...textoLivre,
+              onUsar: (t) => {
+                textoLivre.onUsar(t);
+                avisarMudanca(gatilhoRef.current);
+              },
+            }
+          }
           onFechar={() => setAberta(false)}
           placeholderDaBusca={placeholderDaBusca}
           vazio={vazio}

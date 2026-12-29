@@ -5,6 +5,7 @@ import {
   AnamnesisTemplate,
   Attendance,
   ClinicProfile,
+  DocumentoDaClinica,
   EvaluationRecord,
   Patient,
   Procedure,
@@ -31,6 +32,8 @@ import { useAcoesDeOrcamento } from '../quotes/useAcoesDeOrcamento';
 import { QUOTE_STATUS_LABEL } from '../quotes/QuoteDesfecho';
 import { SkeletonLista } from '../common/Skeleton';
 import { Avatar } from '../common/Tinta';
+import { DetalheDoDocumento } from '../documentosDaClinica/DetalheDoDocumento';
+import { situacaoLegivel } from '../../utils/documentosDaClinica';
 
 /** A data de atendimento pode estar em "YYYY-MM-DD" ou em ISO completo, conforme a origem. */
 const dataDoAtendimento = (valor?: string): string =>
@@ -123,6 +126,7 @@ export const PacienteArquivadaView: React.FC<{
   const [anamneseAberta, setAnamneseAberta] = useState<AnamnesisRecord | null>(null);
   const [avaliacaoAberta, setAvaliacaoAberta] = useState<EvaluationRecord | null>(null);
   const [relatorioAberto, setRelatorioAberto] = useState<Attendance | null>(null);
+  const [documentoAberto, setDocumentoAberto] = useState<DocumentoDaClinica | null>(null);
   const mapasDeAreas = useMemo(() => montarMapasPublicos(catalogProcedures).mapas, [catalogProcedures]);
   const acoesDeOrcamento = useAcoesDeOrcamento({
     clinic,
@@ -141,11 +145,12 @@ export const PacienteArquivadaView: React.FC<{
       ),
       orcamentos: porTexto(documentos.orcamentos, (q: Quote) => q.dataEmissao || q.createdAt || ''),
       recibos: porTexto(documentos.recibos, (r: Recibo) => r.dataPagamento + r.createdAt),
+      documentos: porTexto(documentos.documentos, (d: DocumentoDaClinica) => d.enviadoEm || d.createdAt || ''),
     };
   }, [documentos]);
 
   const total = doc
-    ? doc.fichas.length + doc.avaliacoes.length + doc.atendimentos.length + doc.orcamentos.length + doc.recibos.length
+    ? doc.fichas.length + doc.avaliacoes.length + doc.atendimentos.length + doc.orcamentos.length + doc.recibos.length + doc.documentos.length
     : 0;
   const dados = [
     formatarTelefone(paciente.contato),
@@ -292,8 +297,28 @@ export const PacienteArquivadaView: React.FC<{
               />
             ))}
           </Secao>
+
+          <Secao titulo="Contratos e termos" total={doc.documentos.length}>
+            {doc.documentos.map((d) => (
+              <LinhaDoDocumento
+                key={d.id}
+                titulo={d.titulo}
+                sub={[situacaoLegivel(d), formatDate(d.aceitoEm || d.enviadoEm || d.createdAt)].filter(Boolean).join(' · ')}
+                onAbrir={d.situacao === 'rascunho' ? undefined : () => setDocumentoAberto(d)}
+              />
+            ))}
+          </Secao>
         </>
       )}
+
+      <DetalheDoDocumento
+        documento={documentoAberto}
+        documentos={doc?.documentos || []}
+        clinic={clinic}
+        somenteLeitura
+        onAbrirVersao={setDocumentoAberto}
+        onFechar={() => setDocumentoAberto(null)}
+      />
 
       {anamneseAberta &&
         (() => {

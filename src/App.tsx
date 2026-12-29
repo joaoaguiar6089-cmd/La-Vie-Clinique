@@ -20,6 +20,8 @@ import { respostasParaResolver } from './utils/agendamentoLink';
 import { umPorVisita } from './utils/visitas';
 import { PublicQuoteEntry } from './components/quotes/PublicQuoteEntry';
 import { PublicAppointmentEntry } from './components/agenda/PublicAppointmentEntry';
+import { PublicDocumentEntry } from './components/documentosDaClinica/PublicDocumentEntry';
+import { DocumentosPanel } from './components/documentosDaClinica/DocumentosPanel';
 import { LoginScreen } from './components/auth/LoginScreen';
 import { ConcluirCadastroView } from './components/auth/CadastroDaClinica';
 import { AceiteDosDocumentosModal } from './components/auth/AceiteDosDocumentos';
@@ -170,6 +172,8 @@ const isPublicQuoteRoute = !!publicSearchParams?.get('orcamento');
 // Mesmo padrão: a cliente abre o agendamento dela (?agendamento=<token>) para confirmar, avisar
 // que não vai ou pedir outro horário — sem login e sem carregar o painel.
 const isPublicAppointmentRoute = !!publicSearchParams?.get('agendamento');
+// O contrato, a garantia ou o termo para ela conferir e aceitar (?documento=<id>).
+const isPublicDocumentRoute = !!publicSearchParams?.get('documento');
 // O Claude pedindo para conectar à agenda (ver server/conectorClaudeLogin.ts): depois do login de
 // sempre, o painel mostra "Conectar o Claude à agenda?" no lugar do painel.
 const pedidoDoClaude = publicSearchParams?.get('autorizar-claude') || null;
@@ -394,6 +398,7 @@ function MainCatalogApp() {
     if (acao === 'agendamento') navegar({ view: 'agenda', criarNovo: true });
     else if (acao === 'paciente') navegar({ view: 'patients', criarNovo: true });
     else if (acao === 'orcamento') navegar({ view: 'quotes', criarNovo: true });
+    else if (acao === 'documento') navegar({ view: 'documentos', criarNovo: true });
     // A avaliação é um atendimento do procedimento fixo Avaliação: agenda-se como qualquer outro,
     // e a ficha dela é o relatório desse atendimento.
     else if (acao === 'avaliacao')
@@ -1299,6 +1304,14 @@ function MainCatalogApp() {
                 onPedidoAtendido={() => setPedido(null)}
                 onAbrirNaAgenda={abrirNaAgenda}
               />
+            ) : currentView === 'documentos' ? (
+              <DocumentosPanel
+                clinic={clinic}
+                pacientes={allPatients}
+                quotes={quotes}
+                pedido={currentView === 'documentos' ? pedido : null}
+                onPedidoAtendido={() => setPedido(null)}
+              />
             ) : currentView === 'estoque' ? (
               <div className="max-w-5xl mx-auto px-5 sm:px-8 pt-6 lg:pt-8 pb-6">
                 <EstoqueModule catalogProcedures={procedures} autor={autorDoLogin} />
@@ -1439,6 +1452,11 @@ export default function App() {
   // E o agendamento: a cliente responde pelo link, sem login
   if (isPublicAppointmentRoute) {
     return <PublicAppointmentEntry />;
+  }
+
+  // E o documento para aceite: abre com CPF e nascimento, conferidos no servidor
+  if (isPublicDocumentRoute) {
+    return <PublicDocumentEntry />;
   }
 
   return <MainCatalogApp />;

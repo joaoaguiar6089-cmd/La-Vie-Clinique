@@ -156,6 +156,7 @@ export const PatientPersonalDataCard: React.FC<PatientPersonalDataCardProps> = (
                   : ''
               }
             />
+            <Campo rotulo="Endereço" valor={patient.endereco} className="sm:col-span-2" />
             <Campo rotulo="Observações" valor={patient.observacoes} className="sm:col-span-2" />
           </dl>
         )}

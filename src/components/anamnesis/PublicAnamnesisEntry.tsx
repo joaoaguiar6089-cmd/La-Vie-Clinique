@@ -269,7 +269,7 @@ export const PublicAnamnesisEntry: React.FC = () => {
   };
 
   /** Grava pelo servidor, no contexto do link — ou da ficha, depois que ela passa a existir. */
-  const salvarPeloServidor = (patient: Patient, record: AnamnesisRecord): Promise<AnamnesisRecord> =>
+  const salvarPeloServidor = (patient: Patient, record: AnamnesisRecord, textoAceito: string): Promise<AnamnesisRecord> =>
     salvarFichaPublica({
       ...(existingRecord
         ? { ficha: existingRecord.id }
@@ -293,6 +293,7 @@ export const PublicAnamnesisEntry: React.FC = () => {
         perguntasSnapshot: record.perguntasSnapshot,
         procedimentoNome: record.procedimentoNome,
       },
+      aceite: { aceito: true, texto: textoAceito },
     });
 
   useEffect(() => {

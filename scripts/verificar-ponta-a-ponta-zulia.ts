@@ -39,6 +39,7 @@ import { buildPublicLink } from '../src/utils/publicLinks';
 import { definirClinicaAtual } from '../src/lib/estadoDaClinica';
 import { MARCA_DA_PLATAFORMA } from '../src/utils/marca';
 import { VERSAO_DOS_DOCUMENTOS } from '../src/utils/documentosLegais';
+import { textoDoAceiteDaAnamnese } from '../src/utils/consentTerm';
 
 // O Playwright não é dependência do projeto: vem instalado no ambiente (o da nuvem do Claude tem).
 // Sem tipos dele aqui, de propósito — `npm install` do site não precisa baixar navegador.
@@ -276,7 +277,7 @@ async function main() {
     const envio = await fetch(`${SITE}/api/ficha-publica/salvar`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ c: alfa.id, anamnese: modelo.id, dadosPaciente: { nome: 'Paciente Teste' }, dadosFicha: { respostasGerais: {} } }),
+      body: JSON.stringify({ c: alfa.id, anamnese: modelo.id, dadosPaciente: { nome: 'Paciente Teste' }, dadosFicha: { respostasGerais: {} }, aceite: { aceito: true, texto: textoDoAceiteDaAnamnese(modelo.data()) } }),
     });
     const salva = (await envio.json()) as { ficha?: { id: string } };
     ok('a ficha enviada sem login vai para a Alfa', envio.ok && !!salva.ficha && (await zulia.db.doc(`clinicas/${alfa.id}/anamnesis_records/${salva.ficha.id}`).get()).exists);

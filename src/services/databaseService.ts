@@ -31,6 +31,7 @@ import { colecao as colecaoDaClinica, documento as documentoDaClinica, documento
 import { cabeMaisUm, ErroDeLimiteDoPlano, usoDe, type UsoDaClinica } from '../utils/planos';
 import { subscribeShared } from './sharedSubscription';
 import { removerDoGoogleAgenda } from './googleAgenda';
+import { excluirDocumentosDaPaciente } from './documentosDaClinica';
 import { comoEstava, registrarNoHistorico } from './historico';
 import {
   entradaDaConfirmacao,
@@ -52,6 +53,7 @@ import {
 import {
   Procedure,
   ClinicProfile,
+  DocumentoDaClinica,
   AnamnesisQuestion,
   AnamnesisTemplate,
   Attendance,
@@ -216,6 +218,8 @@ const STOCK_PRODUCTS_COLLECTION = 'stock_products';
 // Um documento por procedimento, com o id dele.
 const PROCEDURE_CONSUMPTION_COLLECTION = 'procedure_consumption';
 // Um documento por atendimento, com o id dele.
+/** Os contratos, garantias e termos das clientes (ver `services/documentosDaClinica.ts`). */
+const DOCUMENTS_COLLECTION = 'documents';
 const ATTENDANCE_MATERIALS_COLLECTION = 'attendance_materials';
 // Custo estimado de material de cada orçamento, com o id dele. Fica fora de `quotes` de
 // propósito: aquela coleção é pública pelo link da cliente, e custo e margem não podem ir junto.
@@ -981,12 +985,18 @@ async function prepararVersaoDaBase(): Promise<void> {
   definirVersaoDaBase(lembrada);
   const clinica = documentoDaPlataforma();
   if (baseComFuncoes() || !clinica) return;
-  try {
-    const versao = (await getDoc(clinica)).data()?.versaoDaBase;
-    definirVersaoDaBase(versao);
-    if (baseComFuncoes()) gravarLocal(VERSAO_DA_BASE_KEY, String(versao));
-  } catch (e) {
-    console.warn('Não foi possível ler a versão da base da clínica:', e);
+  for (let vez = 1; vez <= 2; vez++) {
+    try {
+      const versao = (await getDoc(clinica)).data()?.versaoDaBase;
+      definirVersaoDaBase(versao);
+      if (baseComFuncoes()) gravarLocal(VERSAO_DA_BASE_KEY, String(versao));
+      return;
+    } catch (e) {
+      console.warn('Não foi possível ler a versão da base da clínica:', e);
+      // Com outra aba do sistema aberta (a página de um link), é ela que fala com o banco, e leva um
+      // instante para saber que alguém entrou: a primeira leitura volta recusada.
+      if (vez === 1) await new Promise((r) => setTimeout(r, 1500));
+    }
   }
 }
 
@@ -2175,6 +2185,7 @@ const COLECOES_DA_PACIENTE: Record<ColecaoDaPaciente, string> = {
   avaliacoes: EVALUATION_RECORDS_COLLECTION,
   acompanhamentos: FOLLOWUP_RECORDS_COLLECTION,
   materiais: ATTENDANCE_MATERIALS_COLLECTION,
+  documentos: DOCUMENTS_COLLECTION,
 };
 
 /**
@@ -2184,26 +2195,37 @@ const COLECOES_DA_PACIENTE: Record<ColecaoDaPaciente, string> = {
  */
 const PACIENTES_DISTINTAS_DOC_ID = 'pacientes_distintas';
 
+/**
+ * A coleção de documentos nasce com as regras dela. Onde ainda não foram publicadas, o banco recusa a
+ * leitura, e a resposta certa é "nenhum": o arquivo e a junção não podem parar por isso.
+ */
+const semDocumentosAinda =
+  (colecao: ColecaoDaPaciente) =>
+  (erro: unknown): never[] => {
+    if (colecao === 'documentos' && codigoDoErro(erro) === 'permission-denied') return [];
+    throw erro;
+  };
+
 /** Folga sob o teto de 500 gravações por lote do Firestore. */
 const GRAVACOES_POR_LOTE = 400;
 
 /**
- * Avaliações, acompanhamentos e materiais destas pacientes, lidos do servidor.
+ * Avaliações, acompanhamentos, materiais e documentos (contratos, termos) destas pacientes, lidos
+ * do servidor.
  *
  * Os outros documentos da junção já estão em memória — fichas, orçamentos, recibos, atendimentos e
- * planos são assinados inteiros —, mas estes três só são lidos por paciente, e a junção precisa
- * de todos.
+ * planos são assinados inteiros —, mas estes só são lidos por paciente, e a junção precisa de todos.
  */
 export async function getDocumentosInternosDaPaciente(
   pacienteIds: string[]
 ): Promise<DocumentoInterno[]> {
   const colecoes: DocumentoInterno['colecao'][] = ['avaliacoes', 'acompanhamentos', 'materiais'];
+  if (ehZulia) colecoes.push('documentos');
   const leituras = colecoes.flatMap((colecao) =>
     pacienteIds.map(async (pacienteId) => {
-      const snap = await getDocs(
-        query(colecaoDaClinica(COLECOES_DA_PACIENTE[colecao]), where('pacienteId', '==', pacienteId))
-      );
-      return snap.docs.map((d): DocumentoInterno => {
+      const consulta = query(colecaoDaClinica(COLECOES_DA_PACIENTE[colecao]), where('pacienteId', '==', pacienteId));
+      const lidos = await getDocs(consulta).then((snap) => snap.docs, semDocumentosAinda(colecao));
+      return lidos.map((d): DocumentoInterno => {
         const dados = d.data() as { pacienteId?: string; pacienteNome?: string };
         return { colecao, id: d.id, pacienteId: dados.pacienteId, pacienteNome: dados.pacienteNome };
       });
@@ -2334,9 +2356,12 @@ export interface DocumentosDoArquivo {
   avaliacoes: EvaluationRecord[];
   acompanhamentos: EvaluationRecord[];
   materiais: { id: string }[];
+  documentos: DocumentoDaClinica[];
 }
 
-const COLECOES_DO_ARQUIVO = Object.keys(COLECOES_DA_PACIENTE) as ColecaoDaPaciente[];
+const COLECOES_DO_ARQUIVO = (Object.keys(COLECOES_DA_PACIENTE) as ColecaoDaPaciente[]).filter(
+  (c) => ehZulia || c !== 'documentos'
+);
 
 type DocumentosBrutos = Record<ColecaoDaPaciente, { id: string; dados: Record<string, unknown> }[]>;
 
@@ -2358,6 +2383,7 @@ const documentosLidos = (brutos: DocumentosBrutos): DocumentosDoArquivo => ({
     normalizarRegistroDeFichaLido(id, dados)
   ),
   materiais: brutos.materiais.map(({ id }) => ({ id })),
+  documentos: (brutos.documentos || []).map(({ id, dados }) => ({ ...(dados as unknown as DocumentoDaClinica), id })),
 });
 
 /**
@@ -2371,15 +2397,17 @@ export function subscribeToDocumentosDoArquivo(
   onError?: (err: Error) => void
 ): () => void {
   const brutos: Partial<DocumentosBrutos> = {};
+  const chegou = (colecao: ColecaoDaPaciente, docs: DocumentosBrutos[ColecaoDaPaciente]) => {
+    brutos[colecao] = docs;
+    const prontas = COLECOES_DO_ARQUIVO.every((c) => brutos[c]);
+    onUpdate(prontas ? documentosLidos(brutos as DocumentosBrutos) : null);
+  };
   const paradas = COLECOES_DO_ARQUIVO.map((colecao) =>
     onSnapshot(
       consultaDoArquivo(colecao, pacienteId),
-      (snapshot) => {
-        brutos[colecao] = snapshot.docs.map((d) => ({ id: d.id, dados: d.data() }));
-        const prontas = COLECOES_DO_ARQUIVO.every((c) => brutos[c]);
-        onUpdate(prontas ? documentosLidos(brutos as DocumentosBrutos) : null);
-      },
+      (snapshot) => chegou(colecao, snapshot.docs.map((d) => ({ id: d.id, dados: d.data() }))),
       (error) => {
+        if (colecao === 'documentos' && codigoDoErro(error) === 'permission-denied') return chegou(colecao, []);
         console.error(`Arquivo (${colecao}) subscription error:`, error);
         onError?.(error);
       }
@@ -2393,8 +2421,11 @@ export function subscribeToDocumentosDoArquivo(
 async function lerDocumentosDoArquivo(pacienteId: string): Promise<DocumentosBrutos> {
   const lidos = await Promise.all(
     COLECOES_DO_ARQUIVO.map(async (colecao) => {
-      const snap = await getDocsFromServer(consultaDoArquivo(colecao, pacienteId));
-      return [colecao, snap.docs.map((d) => ({ id: d.id, dados: d.data() }))] as const;
+      const lidos = await getDocsFromServer(consultaDoArquivo(colecao, pacienteId)).then(
+        (snap) => snap.docs,
+        semDocumentosAinda(colecao)
+      );
+      return [colecao, lidos.map((d) => ({ id: d.id, dados: d.data() }))] as const;
     })
   );
   return Object.fromEntries(lidos) as DocumentosBrutos;
@@ -2460,7 +2491,7 @@ export async function gravarArquivamento({
 }
 
 const documentosDosBrutos = (brutos: DocumentosBrutos): DocumentoDoArquivo[] =>
-  COLECOES_DO_ARQUIVO.flatMap((colecao) => brutos[colecao].map(({ id }) => ({ colecao, id })));
+  COLECOES_DO_ARQUIVO.flatMap((colecao) => (brutos[colecao] || []).map(({ id }) => ({ colecao, id })));
 
 /**
  * Tira do arquivo: apaga as duas marcas de cada documento e a do cadastro. Quem só existia como
@@ -2511,7 +2542,11 @@ export async function tirarDoArquivo(paciente: Patient): Promise<void> {
  * avulsas: um documento auxiliar que não saiu não pode impedir a exclusão.
  */
 export async function excluirDoArquivo(paciente: Patient): Promise<void> {
-  const brutos = await lerDocumentosDoArquivo(paciente.id);
+  const lidos = await lerDocumentosDoArquivo(paciente.id);
+  // Os contratos e termos enviados e as provas dos aceites só o servidor apaga. Vão antes: se ele
+  // não responder, nada foi apagado e ela continua no arquivo.
+  if (ehZulia) await excluirDocumentosDaPaciente(paciente.id);
+  const brutos: DocumentosBrutos = { ...lidos, documentos: [] };
   // O que os atendimentos dela usaram volta ao estoque antes de tudo sair.
   for (const { id } of brutos.atendimentos) await devolverAoEstoqueAntesDeApagar(id);
   const refs = documentosDosBrutos(brutos).map(refDoArquivo);
@@ -2535,7 +2570,7 @@ export async function excluirDoArquivo(paciente: Patient): Promise<void> {
         alvoId: paciente.id,
         alvoNome: paciente.nome,
         pacienteId: paciente.id,
-        resumo: `Excluiu de vez ${paciente.nome} e ${documentosDosBrutos(brutos).length} documentos do arquivo`,
+        resumo: `Excluiu de vez ${paciente.nome} e ${documentosDosBrutos(lidos).length} documentos do arquivo`,
       });
     }
     await comConfirmacaoDoServidor(batch.commit(), 'da exclusão');

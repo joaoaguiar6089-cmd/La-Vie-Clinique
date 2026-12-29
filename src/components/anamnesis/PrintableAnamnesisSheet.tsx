@@ -7,7 +7,9 @@ import {
   MapaDeAreasPublico,
   OrientationImage,
 } from '../../types';
+import { AceiteNaFicha } from './AceiteNaFicha';
 import { PhotoAnnotationEditor } from './PhotoAnnotationEditor';
+import { DECLARACAO_DA_ANAMNESE } from '../../utils/consentTerm';
 import { ConsentTermView } from './ConsentTermView';
 import { LaserBodyMapView } from '../laser/LaserBodyMapView';
 import { chaveDaRef, fotoDaVista, listarNomesDeAreas, mapaDaArea, sexoComDesenho } from '../../utils/laserAreas';
@@ -22,7 +24,6 @@ import {
   Printer,
   Download,
   X,
-  ShieldCheck,
   Stethoscope,
   Loader2,
   PenTool,
@@ -646,11 +647,12 @@ export const PrintableAnamnesisSheet: React.FC<PrintableAnamnesisSheetProps> = (
           {/* Consentimento */}
           <div className="mt-8 pt-4 border-t-2 border-gray-300 page-break-inside-avoid">
             <p className="text-[10px] text-gray-500 leading-relaxed text-justify">
-              Declaro que todas as informações prestadas nesta ficha de anamnese são verdadeiras, não tendo omitido
-              qualquer fato relevante sobre meu estado de saúde, uso de medicações ou procedimentos prévios. Fui
-              devidamente orientado(a) acerca dos cuidados pré e pós-procedimento e autorizo a realização do
-              protocolo estético indicado.
+              {/* Aceita pela internet, a ficha mostra a declaração que ela aceitou; as outras, a de assinar. */}
+              {record.aceite
+                ? DECLARACAO_DA_ANAMNESE
+                : 'Declaro que todas as informações prestadas nesta ficha de anamnese são verdadeiras, não tendo omitido qualquer fato relevante sobre meu estado de saúde, uso de medicações ou procedimentos prévios. Fui devidamente orientado(a) acerca dos cuidados pré e pós-procedimento e autorizo a realização do protocolo estético indicado.'}
             </p>
+            <AceiteNaFicha record={record} paraAEquipe={isStaff} />
 
             {isStaff ? (
               hasProfessional ? (
@@ -672,19 +674,12 @@ export const PrintableAnamnesisSheet: React.FC<PrintableAnamnesisSheetProps> = (
                 </p>
               )
             ) : (
-              <div className="mt-10 space-y-2.5">
-                {hasProfessional && (
-                  <p className="text-[11px] text-gray-500 text-center">
-                    Profissional responsável pelo seu atendimento:{' '}
-                    <span className="font-semibold text-ink">{professionalName}</span>
-                  </p>
-                )}
-                <div className="flex items-center gap-2 text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xs px-3 py-2">
-                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                  Termos aceitos digitalmente por {record.pacienteNome} em{' '}
-                  {new Date(record.createdAt).toLocaleDateString('pt-BR')}.
-                </div>
-              </div>
+              hasProfessional && (
+                <p className="mt-6 text-[11px] text-gray-500 text-center">
+                  Profissional responsável pelo seu atendimento:{' '}
+                  <span className="font-semibold text-ink">{professionalName}</span>
+                </p>
+              )
             )}
           </div>
         </div>

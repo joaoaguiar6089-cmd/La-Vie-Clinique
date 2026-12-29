@@ -18,6 +18,7 @@ const NOME_DA_TELA: Record<AppView, string> = {
   acompanhamento: 'relatorios',
   estoque: 'estoque',
   quotes: 'orcamentos',
+  documentos: 'documentos',
   financeiro: 'financeiro',
   settings: 'ajustes',
 };

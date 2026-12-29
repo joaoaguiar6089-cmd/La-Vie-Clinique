@@ -19,6 +19,7 @@ import {
   Users,
   Wallet,
   X,
+  FileSignature,
 } from 'lucide-react';
 import { AppView } from '../types';
 import { BottomSheet, ItemDaFolha } from './common/BottomSheet';
@@ -200,6 +201,14 @@ const PainelMais: React.FC<{
       ativo: currentView === 'financeiro' || currentView === 'quotes',
       onClick: () => ir('quotes'),
     },
+    // Contratos, garantias e termos para a cliente aceitar, e os modelos deles.
+    {
+      titulo: 'Documentos',
+      icone: FileSignature,
+      ativo: currentView === 'documentos',
+      aparece: possoAbrir('documentos'),
+      onClick: () => ir('documentos'),
+    },
     {
       titulo: 'Procedimentos',
       icone: Syringe,
@@ -306,6 +315,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     ehAbaDasFichas(currentView) ||
     currentView === 'estoque' ||
     currentView === 'quotes' ||
+    currentView === 'documentos' ||
     currentView === 'financeiro' ||
     currentView === 'settings';
 

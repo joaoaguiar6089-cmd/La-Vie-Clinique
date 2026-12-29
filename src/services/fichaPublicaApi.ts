@@ -44,6 +44,8 @@ export interface PedidoSalvarFicha extends ContextoDoLink {
     perguntasSnapshot?: AnamnesisRecord['perguntasSnapshot'];
     procedimentoNome?: string;
   };
+  /** O que ela marcou e o texto que estava na tela (`textoDoAceiteDaAnamnese`). */
+  aceite: { aceito: boolean; texto: string };
 }
 
 const PRAZO_MS = 20000;
@@ -98,6 +100,10 @@ export function mensagemDoErroDaFicha(erro: unknown, padrao: string): string {
       return 'Muitas tentativas com dados que não conferem. Aguarde uma hora ou fale com a clínica.';
     case 'muitos-pedidos':
       return 'Muitos acessos em pouco tempo. Aguarde alguns minutos e tente novamente.';
+    case 'aceite-obrigatorio':
+      return 'É necessário ler e aceitar os termos para enviar a ficha.';
+    case 'termo-mudou':
+      return 'A clínica atualizou o termo desta ficha enquanto você preenchia. Recarregue a página, leia de novo e envie.';
     case 'nome-obrigatorio':
       return 'Preencha o seu nome para enviar a ficha.';
     case 'servidor-nao-configurado':

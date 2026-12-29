@@ -10,7 +10,7 @@
  */
 import { criarClinica, DOCUMENTO_DA_BASE } from '../server/clinicasNovas';
 import { emOrdem } from '../src/utils/firestoreShapes';
-import { clinicasQueExistem, ligarFuncoes, situacaoDaClinica } from './ligar-funcoes';
+import { clinicasQueExistem, desfazerFuncoes, ligarFuncoes, situacaoDaClinica } from './ligar-funcoes';
 import { abrirZulia } from './zuliaAdmin';
 
 let falhas = 0;
@@ -136,6 +136,23 @@ async function main() {
     await ligarFuncoes(comAlguemNoMeio(async () => void (await produto.update({ custoUnitario: 4 }))), CLINICA);
     ok('o custo que o painel antigo mudou no meio é o que fica', (await ler('stock_costs/novo'))?.custoUnitario === 4);
     ok('e o campo antigo saiu do produto', igual(await ler('stock_products/novo'), { nome: 'Fio' }));
+
+    console.log('\nA volta');
+    const cheia = await situacaoDaClinica(db, CLINICA);
+    const volta = await desfazerFuncoes(db, CLINICA);
+    ok('os totais são os mesmos', cheia.every((s, i) => s.total === volta.depois[i].total && s.documentos === volta.depois[i].documentos));
+    ok('a clínica foi desligada', (await db.doc(base).get()).data()?.versaoDaBase === undefined);
+    ok(
+      'o produto voltou a ser o que era',
+      igual(await ler('stock_products/caixa'), { nome: 'Toxina', custoUnitario: 12.35, caixa: { unidades: 100, custo: 1235, abreInteira: true } })
+    );
+    ok('com o custo mudado depois da troca, e não o antigo', (await ler('stock_products/simples'))?.custoUnitario === 0.2);
+    ok('o atendimento voltou a ser o que era', (await ler('attendances/a1'))?.custoMateriais === 0.01);
+    ok('as fotos voltaram ao cadastro', ((await ler('patients/com-fotos'))?.angulosAntesDepois as unknown[]).length === 2);
+    const sobras = await Promise.all(['stock_costs', 'attendance_costs', 'patient_photos'].map((c) => db.collection(`${base}/${c}`).count().get()));
+    ok('não sobrou nada nas coleções novas', sobras.every((s) => s.data().count === 0));
+    const deNovo = await ligarFuncoes(db, CLINICA);
+    ok('e dá para ligar de novo, com os mesmos totais', cheia.every((s, i) => s.total === deNovo.depois[i].total && deNovo.depois[i].antigos === 0));
 
     console.log('\nClínica nova');
     const antes = await criarClinica(zulia, { nome: 'Nova', email: EMAIL, id: NOVA });

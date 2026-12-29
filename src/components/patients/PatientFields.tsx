@@ -15,6 +15,7 @@ export interface PatientFormValues {
   genero: PatientGender | '';
   cpf: string;
   email: string;
+  endereco: string;
   observacoes: string;
 }
 
@@ -25,6 +26,7 @@ export const VALORES_VAZIOS: PatientFormValues = {
   genero: '',
   cpf: '',
   email: '',
+  endereco: '',
   observacoes: '',
 };
 
@@ -38,6 +40,7 @@ export const patientToForm = (patient?: Patient | null): PatientFormValues =>
         genero: patient.genero || '',
         cpf: formatCpf(patient.cpf || ''),
         email: patient.email || '',
+        endereco: patient.endereco || '',
         observacoes: patient.observacoes || '',
       }
     : { ...VALORES_VAZIOS };
@@ -56,6 +59,7 @@ export const formToPatient = (form: PatientFormValues, base?: Patient | null): P
   genero: form.genero || undefined,
   cpf: form.cpf.replace(/\D/g, '') || undefined,
   email: form.email.trim() || undefined,
+  endereco: form.endereco.trim() || undefined,
   observacoes: form.observacoes.trim() || undefined,
   createdAt: base?.createdAt || new Date().toISOString(),
 });
@@ -159,6 +163,18 @@ export const PatientFields: React.FC<PatientFieldsProps> = ({
         value={values.email}
         onChange={(e) => onChange({ email: e.target.value })}
         placeholder="nome@email.com"
+        className={INPUT_TINTA}
+      />
+    </CampoTinta>
+
+    <CampoTinta rotulo="Endereço · usado em contratos" htmlFor={`${idPrefix}-endereco`}>
+      <input
+        id={`${idPrefix}-endereco`}
+        type="text"
+        autoComplete="off"
+        value={values.endereco}
+        onChange={(e) => onChange({ endereco: e.target.value })}
+        placeholder="Rua, número, bairro, cidade"
         className={INPUT_TINTA}
       />
     </CampoTinta>

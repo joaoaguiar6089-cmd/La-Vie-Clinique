@@ -11,6 +11,7 @@ import {
   Package,
   Search,
   Wallet,
+  FileSignature,
 } from 'lucide-react';
 import { ClinicProfile, AppView } from '../types';
 import { clinicMonogram } from './ClinicLogo';
@@ -187,7 +188,17 @@ export const Navbar: React.FC<NavbarProps> = ({
         scrollToTop();
       },
     },
-    // A gestão da clínica, depois dos documentos — como no "Mais" do celular.
+    // Contratos, garantias e termos para a cliente aceitar, e os modelos deles.
+    {
+      id: 'documentos',
+      rotulo: 'Documentos',
+      titulo: 'Documentos — contratos, garantias e termos para aceite',
+      icone: FileSignature,
+      ativo: currentView === 'documentos',
+      aparece: possoAbrir('documentos'),
+      onClick: ir('documentos'),
+    },
+    // A gestão da clínica, depois das fichas e dos documentos — como no "Mais" do celular.
     {
       id: 'procedures',
       rotulo: 'Procedim.',
@@ -284,7 +295,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           item={{
             id: 'settings',
             rotulo: 'Ajustes',
-            titulo: 'Configurações da clínica',
+            titulo: 'Ajustes da clínica',
             icone: Settings,
             ativo: currentView === 'settings',
             onClick: onOpenSettings,

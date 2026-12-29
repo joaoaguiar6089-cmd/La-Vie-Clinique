@@ -25,7 +25,7 @@ const INCLUI_COMPLETO = [
   'Todos os módulos',
   'Clientes sem limite',
   'Procedimentos sem limite',
-  'Logins para toda a equipe, com papéis de administradora e profissional',
+  'Logins para toda a equipe, cada um com a sua função',
   'Assinatura mensal ou anual (com desconto)',
 ];
 

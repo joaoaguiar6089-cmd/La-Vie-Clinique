@@ -9,7 +9,7 @@ import { LinhaDePaciente, pertenceA } from './patientsPanel';
  */
 
 /** Os campos do cadastro em que os dois podem discordar — os únicos que a tela pergunta. */
-export const CAMPOS_DA_JUNCAO = ['nome', 'contato', 'cpf', 'dataNascimento', 'email', 'genero'] as const;
+export const CAMPOS_DA_JUNCAO = ['nome', 'contato', 'cpf', 'dataNascimento', 'email', 'endereco', 'genero'] as const;
 export type CampoDaJuncao = (typeof CAMPOS_DA_JUNCAO)[number];
 
 /** De qual dos dois vem cada campo em conflito. O que não está aqui vem do principal. */
@@ -110,6 +110,7 @@ export const dadosJuntados = (
     cpf: escolhido('cpf')?.replace(/\D/g, ''),
     dataNascimento: escolhido('dataNascimento'),
     email: escolhido('email'),
+    endereco: escolhido('endereco'),
     genero: escolhido('genero') as Patient['genero'],
     observacoes: observacoes || undefined,
     angulosAntesDepois: angulos.length > 0 ? angulos : undefined,
@@ -126,7 +127,8 @@ export type ColecaoDaPaciente =
   | 'planos'
   | 'avaliacoes'
   | 'acompanhamentos'
-  | 'materiais';
+  | 'materiais'
+  | 'documentos';
 
 /** Uma gravação da junção: um documento, e os campos que mudam nele. */
 export interface AtualizacaoDaJuncao {
@@ -135,9 +137,9 @@ export interface AtualizacaoDaJuncao {
   dados: { pacienteId?: string; pacienteNome?: string };
 }
 
-/** Um documento interno lido do servidor — avaliação, acompanhamento ou materiais. */
+/** Um documento lido do servidor pelo id dela — avaliação, acompanhamento, materiais, contrato ou termo. */
 export interface DocumentoInterno {
-  colecao: 'avaliacoes' | 'acompanhamentos' | 'materiais';
+  colecao: 'avaliacoes' | 'acompanhamentos' | 'materiais' | 'documentos';
   id: string;
   pacienteId?: string;
   pacienteNome?: string;
@@ -155,14 +157,14 @@ export interface PlanoDaJuncao {
   recibos: Recibo[];
   atendimentos: Attendance[];
   planos: SessionPlan[];
-  /** Avaliações, acompanhamentos e materiais, lidos do servidor pelo id dos dois. */
+  /** Avaliações, acompanhamentos, materiais e documentos, lidos do servidor pelo id dos dois. */
   internos: DocumentoInterno[];
 }
 
 /**
  * Tudo o que precisa ser gravado para os documentos dos dois passarem a ser do principal.
  *
- * Orçamento, recibo e anamnese foram entregues à paciente: muda só o vínculo, e o nome continua o
+ * Orçamento, recibo, anamnese e documento (contrato, termo) foram entregues à paciente: muda só o vínculo, e o nome continua o
  * que estava no papel. O resto é diário interno da clínica — agenda, avaliação, acompanhamento,
  * materiais — e passa a mostrar o nome que fica, para a agenda não exibir duas versões da mesma
  * pessoa. Do principal, o nome só muda se a junção mudou o nome dele.
@@ -198,7 +200,7 @@ export const planejarReapontamento = (plano: PlanoDaJuncao): AtualizacaoDaJuncao
   emitidos('orcamentos', plano.orcamentos);
   emitidos('recibos', plano.recibos);
   internos('atendimentos', plano.atendimentos);
-  plano.internos.forEach((d) => internos(d.colecao, [d]));
+  plano.internos.forEach((d) => (d.colecao === 'documentos' ? emitidos : internos)(d.colecao, [d]));
 
   // O plano de sessões não tem nome — só o vínculo, e só por id.
   plano.planos.forEach((p) => {

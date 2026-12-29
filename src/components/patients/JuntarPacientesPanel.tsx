@@ -35,6 +35,7 @@ const ROTULO_DO_CAMPO: Record<CampoDaJuncao, string> = {
   cpf: 'CPF',
   dataNascimento: 'Nascimento',
   email: 'E-mail',
+  endereco: 'Endereço',
   genero: 'Gênero',
 };
 

@@ -88,6 +88,48 @@ export async function enviarAnexoDoPedido(pedidoId: string, arquivo: File): Prom
   return { ...enviado, caminho: `pedidos/${pedidoId}` };
 }
 
+/** O arquivo no Storage e o código (SHA-256) do que foi enviado, para a prova do aceite no papel. */
+export interface AssinadoEnviado {
+  caminho: string;
+  nome: string;
+  tipo: string;
+  tamanho: number;
+  codigo: string;
+}
+
+/**
+ * Uma folha do documento assinado no papel, em `documentos/<id>/assinados/`. As regras só deixam
+ * criar: o arquivo enviado não é mais trocado nem apagado.
+ */
+export async function enviarDocumentoAssinado(documentoId: string, arquivo: File): Promise<AssinadoEnviado> {
+  const problema = problemaNoArquivoDeComprovante(arquivo);
+  if (problema) throw new Error(problema.replace('do comprovante', 'do documento assinado'));
+  const { corpo, tipo } = await prepararArquivo(arquivo);
+  if (corpo.size > COMPROVANTE_TAMANHO_MAXIMO) throw new Error('O arquivo passa de 10 MB. Envie uma foto menor.');
+  const extensao = EXTENSAO[tipo] || (tipo.startsWith('image/') ? 'jpg' : 'bin');
+  const caminho = `${pastaDaClinica(`documentos/${documentoId}/assinados`)}/${crypto.randomUUID()}.${extensao}`;
+  const bytes = await corpo.arrayBuffer();
+  const resumo = await crypto.subtle.digest('SHA-256', bytes);
+  try {
+    await uploadBytes(ref(storage, caminho), corpo, { contentType: tipo });
+  } catch (err) {
+    if ((err as { code?: string })?.code === 'storage/unauthorized') {
+      throw new Error('O arquivo foi recusado. Se continuar, avise o suporte: as regras dos documentos podem não estar publicadas.');
+    }
+    throw new Error(`Não foi possível enviar o documento assinado: ${(err as Error).message}`);
+  }
+  return {
+    caminho,
+    nome: arquivo.name || `assinado.${extensao}`,
+    tipo,
+    tamanho: corpo.size,
+    codigo: [...new Uint8Array(resumo)].map((b) => b.toString(16).padStart(2, '0')).join(''),
+  };
+}
+
+/** A URL para ver um arquivo guardado só pelo caminho (o documento assinado). */
+export const urlDoArquivo = (caminho: string): Promise<string> => getDownloadURL(ref(storage, caminho));
+
 async function enviarComprovanteParaPasta(
   pasta: string,
   nomeDaRegra: string,

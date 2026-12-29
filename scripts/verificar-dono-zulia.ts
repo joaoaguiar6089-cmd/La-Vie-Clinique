@@ -103,7 +103,8 @@ async function main() {
 
     // ==========================================
     console.log('\n2. Cortesia para a Beta');
-    await cartaoBeta.locator('select').selectOption('cortesia');
+    await cartaoBeta.getByRole('button', { name: 'Plano de Clínica Beta' }).click();
+    await pagina.getByRole('option', { name: 'Completo — cortesia' }).click();
     await pagina.getByRole('button', { name: 'Mudar o plano' }).click();
     let dadosBeta: Record<string, any> | undefined;
     for (let i = 0; i < 40; i++) {

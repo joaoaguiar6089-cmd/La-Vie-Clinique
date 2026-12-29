@@ -97,7 +97,7 @@ async function main() {
     };
     /** Abre as Configurações → Contato e endereço e devolve o campo do nome. */
     const campoDoNomeEm = async (pagina: any, esperado: string) => {
-      await pagina.getByRole('button', { name: /configura/i }).first().click();
+      await pagina.getByRole('button', { name: 'Ajustes da clínica' }).click();
       await pagina.getByRole('button', { name: /Contato e endereço/ }).first().click();
       const campo = pagina.locator('input[placeholder="nome-da-clinica"]');
       await campo.waitFor({ timeout: 15000 });
@@ -128,7 +128,8 @@ async function main() {
     await painel.getByRole('button', { name: 'Salvar nome' }).click();
     await painel.getByText('Salvo. Os próximos links já saem com ele.').waitFor({ timeout: 15000 }).catch(() => {});
     ok('o nome novo foi gravado', (await zulia.db.doc(`clinicas/${alfa.id}`).get()).data()?.endereco === 'alfa-estetica');
-    await painel.getByText('Exemplo de link:').waitFor({ timeout: 5000 }).catch(() => {});
+    // O nome novo chega à tela pela assinatura do banco, um instante depois do "Salvo".
+    await painel.getByText(/Exemplo de link:.*\/alfa-estetica\?/).waitFor({ timeout: 5000 }).catch(() => {});
     const exemplo = (await painel.getByText('Exemplo de link:').first().textContent().catch(() => '')) || '';
     ok('a tela mostra o link com o nome novo', exemplo.includes('/alfa-estetica?anamnese='), exemplo);
     await campo.scrollIntoViewIfNeeded();

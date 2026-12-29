@@ -555,7 +555,7 @@ export const PatientsModule: React.FC<PatientsModuleProps> = ({
       titulo: `Excluir ${paciente.nome} permanentemente?`,
       mensagem:
         `O cadastro e os documentos dela${resumo ? ` (${resumo})` : ''} são apagados para sempre.\n\n` +
-        'Não há como desfazer, e os links de anamnese ou orçamento que ela recebeu deixam de abrir.',
+        'Não há como desfazer, e os links de anamnese, orçamento ou documento que ela recebeu deixam de abrir. Os contratos e termos que ela aceitou são apagados junto com o registro do aceite: baixe os PDFs antes, se precisar deles.',
       textoConfirmar: 'Excluir permanentemente',
       onConfirmar: async () => {
         try {
