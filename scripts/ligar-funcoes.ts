@@ -19,6 +19,7 @@
  *
  *   npx tsx scripts/ligar-funcoes.ts --producao              ENSAIO: lê, soma e diz o que faria
  *   npx tsx scripts/ligar-funcoes.ts --producao --gravar     faz, em todas as clínicas
+ *   npx tsx scripts/ligar-funcoes.ts --producao --desfazer   a volta: devolve tudo e desliga
  *   (+ --id <clinicaId>: só uma; --emulador no lugar de --producao: nos emuladores locais)
  *
  * O destino é sempre dito. Até o ensaio lê cadastros de verdade, então rodar sem dizer onde não faz
@@ -48,6 +49,8 @@ interface Parte {
   para: string;
   /** O que vai para a coleção nova, ou `null` se o documento não tem o campo antigo. */
   separar: (d: Dados) => Dados | null;
+  /** A volta: os campos que o documento de origem recebe de novo. */
+  juntar: (novo: Dados, origem: Dados) => Dados;
   /** Os campos que saem do documento de origem. */
   camposAntigos: string[];
   /** Quanto isto soma, do documento novo ou do antigo — o número que não pode mudar. */
@@ -77,6 +80,10 @@ export const PARTES: Parte[] = [
             updatedAt: quando(d),
           }
         : null,
+    juntar: (novo, origem) => ({
+      custoUnitario: numero(novo.custoUnitario),
+      ...(origem.caixa && 'custoDaCaixa' in novo ? { 'caixa.custo': numero(novo.custoDaCaixa) } : {}),
+    }),
     camposAntigos: ['custoUnitario', 'caixa.custo'],
     somar: (s) => numero(s.custoUnitario) + numero(s.custoDaCaixa),
     unidade: 'reais',
@@ -86,6 +93,7 @@ export const PARTES: Parte[] = [
     de: 'attendances',
     para: 'attendance_costs',
     separar: (d) => ('custoMateriais' in d ? { custoMateriais: numero(d.custoMateriais), updatedAt: quando(d) } : null),
+    juntar: (novo) => ({ custoMateriais: numero(novo.custoMateriais) }),
     camposAntigos: ['custoMateriais'],
     somar: (s) => numero(s.custoMateriais),
     unidade: 'reais',
@@ -95,6 +103,7 @@ export const PARTES: Parte[] = [
     de: 'patients',
     para: 'patient_photos',
     separar: (d) => ('angulosAntesDepois' in d ? { angulosAntesDepois: d.angulosAntesDepois, updatedAt: quando(d) } : null),
+    juntar: (novo) => ({ angulosAntesDepois: novo.angulosAntesDepois ?? [] }),
     camposAntigos: ['angulosAntesDepois'],
     somar: (s) => (Array.isArray(s.angulosAntesDepois) ? s.angulosAntesDepois.length : 0),
     unidade: 'fotos',
@@ -244,6 +253,39 @@ export async function ligarFuncoes(db: Firestore, clinicaId: string): Promise<Re
 }
 
 /**
+ * A volta, para uma emergência: cada custo e cada foto retorna ao documento de onde saiu e some da
+ * coleção nova, na mesma transação, e só no fim a clínica é desligada. No meio do caminho o painel
+ * novo continua mostrando tudo, porque lê o campo antigo quando não há documento novo. O histórico
+ * já registrado fica guardado. Quem já tem a função recepção ou financeiro precisa trocar antes.
+ */
+export async function desfazerFuncoes(db: Firestore, clinicaId: string): Promise<Omit<Resultado, 'jaLigada'>> {
+  const base = `clinicas/${clinicaId}`;
+  const antes = await situacaoDaClinica(db, clinicaId);
+  let devolvidos = 0;
+  for (const parte of PARTES) {
+    const novos = (await db.collection(`${base}/${parte.para}`).get()).docs;
+    await emFila(novos, async ({ ref: novoRef }) => {
+      const origemRef = db.doc(`${base}/${parte.de}/${novoRef.id}`);
+      const devolveu = await db.runTransaction(async (tx) => {
+        const [novo, origem] = await tx.getAll(novoRef, origemRef);
+        // Sem o documento de origem não há para onde devolver: fica onde está, e a conta mostra.
+        if (!novo.exists || !origem.exists) return false;
+        tx.update(origemRef, parte.juntar(novo.data()!, origem.data()!));
+        tx.delete(novoRef);
+        return true;
+      });
+      if (devolveu) devolvidos++;
+    });
+  }
+  const depois = await situacaoDaClinica(db, clinicaId);
+  if (!mesmosTotais(antes, depois)) {
+    throw new Error(`Clínica ${clinicaId}: os totais não batem depois da volta. Ela continua ligada; confira antes de seguir.`);
+  }
+  await db.doc(base).update({ versaoDaBase: FieldValue.delete(), atualizadaEm: new Date().toISOString() });
+  return { antes, depois, tirados: devolvidos };
+}
+
+/**
  * As clínicas que existem. `listDocuments` traria também as que foram apagadas e deixaram algum
  * documento solto para trás — os testes antigos, por exemplo —, e nelas não há o que ligar.
  */
@@ -263,6 +305,8 @@ const valor = (s: Situacao): string =>
 
 async function main() {
   const gravar = process.argv.includes('--gravar');
+  const desfazer = process.argv.includes('--desfazer');
+  if (gravar && desfazer) throw new Error('Escolha um: --gravar ou --desfazer.');
   const i = process.argv.indexOf('--id');
   const so = i >= 0 ? process.argv[i + 1] : undefined;
   if (pediuEmulador() === process.argv.includes('--producao')) {
@@ -274,10 +318,18 @@ async function main() {
       throw new Error('As regras novas ainda não estão publicadas neste projeto. Publique-as antes de ligar.');
     }
     const ids = so ? [so] : await clinicasQueExistem(zulia.db);
-    console.log(`${zulia.config.projectId}: ${ids.length} clínica(s)${gravar ? '' : ' — ENSAIO, nada é gravado'}\n`);
+    console.log(`${zulia.config.projectId}: ${ids.length} clínica(s)${gravar ? '' : desfazer ? ' — DESFAZENDO' : ' — ENSAIO, nada é gravado'}\n`);
+    // Antes de tudo: uma clínica que nascesse agora não pode nascer na versão que está saindo.
+    if (desfazer && !so) await zulia.db.doc(DOCUMENTO_DA_BASE).set({ versao: 1 }, { merge: true });
     let diferencas = 0;
     for (const id of ids) {
       console.log(`Clínica ${id}`);
+      if (desfazer) {
+        const r = await desfazerFuncoes(zulia.db, id);
+        r.depois.forEach((s) => console.log(`  ok    ${s.rotulo.padEnd(26)} ${s.documentos} registro(s), ${valor(s)}`));
+        console.log(`  desligada; ${r.tirados} registro(s) devolvido(s)`);
+        continue;
+      }
       if (!gravar) {
         const versao = Number((await zulia.db.doc(`clinicas/${id}`).get()).data()?.versaoDaBase) || 1;
         console.log(versao >= BASE_COM_FUNCOES ? '  já ligada' : '  ainda não ligada');

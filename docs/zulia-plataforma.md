@@ -698,4 +698,6 @@ Os passos 3 e 4 leem dados: a conta do Claude precisa do papel **Usuário do Clo
 `zulia-plataforma` durante a janela (ver "Depois", item 2). Os passos 2 a 4 só com o "ok" do João.
 
 **Voltar atrás:** o site e as regras antigos não conhecem as coleções novas. Antes do passo 4, basta
-publicar os antigos. Depois dele, os custos e as fotos teriam de voltar para os documentos.
+publicar os antigos. Depois dele: trocar quem já for recepção ou financeiro para outra função, rodar
+`npx tsx scripts/ligar-funcoes.ts --producao --desfazer` (devolve custos e fotos, confere os totais e
+desliga) e só então publicar o site e as regras antigos.
