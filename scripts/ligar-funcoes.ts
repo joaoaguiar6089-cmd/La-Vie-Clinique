@@ -243,6 +243,13 @@ export async function ligarFuncoes(db: Firestore, clinicaId: string): Promise<Re
   return { antes, depois: await situacaoDaClinica(db, clinicaId), jaLigada, tirados };
 }
 
+/**
+ * As clínicas que existem. `listDocuments` traria também as que foram apagadas e deixaram algum
+ * documento solto para trás — os testes antigos, por exemplo —, e nelas não há o que ligar.
+ */
+export const clinicasQueExistem = async (db: Firestore): Promise<string[]> =>
+  (await db.collection('clinicas').select().get()).docs.map((d) => d.id);
+
 /** As regras publicadas já conhecem as coleções novas? No emulador valem as do disco. */
 async function regrasProntas(zulia: AcessoZulia): Promise<boolean> {
   if (zulia.emulador) return true;
@@ -266,7 +273,7 @@ async function main() {
     if (gravar && !(await regrasProntas(zulia))) {
       throw new Error('As regras novas ainda não estão publicadas neste projeto. Publique-as antes de ligar.');
     }
-    const ids = so ? [so] : (await zulia.db.collection('clinicas').listDocuments()).map((d) => d.id);
+    const ids = so ? [so] : await clinicasQueExistem(zulia.db);
     console.log(`${zulia.config.projectId}: ${ids.length} clínica(s)${gravar ? '' : ' — ENSAIO, nada é gravado'}\n`);
     let diferencas = 0;
     for (const id of ids) {
