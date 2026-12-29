@@ -8,6 +8,8 @@ import { anamneseFechada } from '../src/utils/evaluations';
 import { mesmaEquipe, uidsDaEquipe } from '../src/utils/equipe';
 import { caminhoDaColecao, clinicaDoPedido, colecaoDaClinica } from './clinicas';
 import { bancoAdmin, credencialDoAmbiente } from './firebaseAdmin';
+import { UID_DA_CLIENTE } from '../src/utils/historico';
+import { baseComFuncoes, registroDoHistorico } from './historico';
 
 /**
  * A ficha de anamnese que a paciente abre pelo link, sem login — agora pelo servidor.
@@ -441,6 +443,22 @@ export async function salvarFicha(
 
   const gravacaoDoCadastro = { ...cadastro, updatedAt: agoraIso, ...(pacienteExiste ? {} : { createdAt: agoraIso }) };
 
+  // No histórico da clínica, com a própria cliente como autora: que ela enviou, nunca o que respondeu.
+  const nome = String(cadastro.nome || dadosDaPacienteNaFicha.pacienteNome || 'Cliente');
+  const historico = (clinica: Record<string, any> | undefined) =>
+    l.clinicaId && baseComFuncoes(clinica)
+      ? registroDoHistorico(l.db, l.clinicaId, { uid: UID_DA_CLIENTE, nome }, {
+          area: 'ficha',
+          acao: 'enviou',
+          alvoId: fichaRef.id,
+          alvoNome: nome,
+          pacienteId: pacienteFinal,
+          resumo: pacienteExiste
+            ? `${nome} enviou a anamnese pelo link`
+            : `${nome} se cadastrou pelo link e enviou a anamnese`,
+        })
+      : null;
+
   if (l.clinicaId && !pacienteExiste) {
     // Cliente nova na plataforma: cabe no plano? Confere e sobe o contador de clientes da clínica
     // na mesma transação em que o cadastro nasce (ver src/utils/planos.ts). Sem vaga, nada é gravado.
@@ -451,9 +469,13 @@ export async function salvarFicha(
       tx.set(pacienteRef, gravacaoDoCadastro, { merge: true });
       tx.set(fichaRef, dadosDaFicha, { merge: true });
       tx.update(clinicaRef, { 'uso.clientes': FieldValue.increment(1), 'uso.ultimoCliente': pacienteFinal });
+      const registro = historico(clinica);
+      if (registro) tx.set(...registro);
     });
   } else {
+    const registro = historico(l.clinicaId ? (await l.db.doc(`clinicas/${l.clinicaId}`).get()).data() : undefined);
     const lote = l.db.batch();
+    if (registro) lote.set(...registro);
     lote.set(pacienteRef, gravacaoDoCadastro, { merge: true });
     lote.set(fichaRef, dadosDaFicha, { merge: true });
     await lote.commit();

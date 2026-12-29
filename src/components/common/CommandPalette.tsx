@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { Patient, Procedure, Quote } from '../../types';
 import { formatBRL, formatarTelefone } from '../../utils/formatters';
+import type { AcaoDeCriacao } from '../../utils/telasDaFuncao';
+import { possoCriar } from '../../lib/estadoDaClinica';
 
 /**
  * Busca global — achar qualquer paciente, procedimento, orçamento ou ação de qualquer tela.
@@ -36,12 +38,8 @@ const chave = (texto: string): string =>
 /** Só os dígitos, para casar "11988887777" com "(11) 98888-7777". */
 const digitos = (texto: string): string => (texto || '').replace(/\D/g, '');
 
-export type AcaoRapida =
-  | 'novo-agendamento'
-  | 'nova-paciente'
-  | 'novo-orcamento'
-  | 'nova-avaliacao'
-  | 'novo-relatorio';
+/** O que a busca oferece de começar do zero. A anamnese fica de fora: ela nasce da paciente. */
+export type AcaoRapida = Exclude<AcaoDeCriacao, 'anamnese'>;
 
 /** Um resultado da busca. O `tipo` decide o ícone, o rótulo da seção e o que o Enter faz. */
 type Resultado =
@@ -51,23 +49,26 @@ type Resultado =
   | { tipo: 'orcamento'; id: string; titulo: string; detalhe: string };
 
 const ACOES: { id: AcaoRapida; titulo: string; detalhe: string }[] = [
-  { id: 'novo-agendamento', titulo: 'Novo agendamento', detalhe: 'Marcar um horário na agenda' },
-  { id: 'nova-paciente', titulo: 'Nova paciente', detalhe: 'Cadastrar uma paciente' },
-  { id: 'novo-orcamento', titulo: 'Novo orçamento', detalhe: 'Montar um orçamento' },
-  { id: 'nova-avaliacao', titulo: 'Agendar avaliação', detalhe: 'Um atendimento do procedimento Avaliação' },
-  { id: 'novo-relatorio', titulo: 'Novo relatório', detalhe: 'Registrar um atendimento' },
+  { id: 'agendamento', titulo: 'Novo agendamento', detalhe: 'Marcar um horário na agenda' },
+  { id: 'paciente', titulo: 'Nova paciente', detalhe: 'Cadastrar uma paciente' },
+  { id: 'orcamento', titulo: 'Novo orçamento', detalhe: 'Montar um orçamento' },
+  { id: 'avaliacao', titulo: 'Agendar avaliação', detalhe: 'Um atendimento do procedimento Avaliação' },
+  { id: 'relatorio', titulo: 'Novo relatório', detalhe: 'Registrar um atendimento' },
 ];
 
-const ICONE: Record<Resultado['tipo'] | AcaoRapida, React.ElementType> = {
+const ICONE: Record<Resultado['tipo'], React.ElementType> = {
   acao: Search,
   paciente: User,
   procedimento: Syringe,
   orcamento: Receipt,
-  'novo-agendamento': CalendarPlus,
-  'nova-paciente': UserPlus,
-  'novo-orcamento': FileText,
-  'nova-avaliacao': ClipboardCheck,
-  'novo-relatorio': NotebookPen,
+};
+
+const ICONE_DA_ACAO: Record<AcaoRapida, React.ElementType> = {
+  agendamento: CalendarPlus,
+  paciente: UserPlus,
+  orcamento: FileText,
+  avaliacao: ClipboardCheck,
+  relatorio: NotebookPen,
 };
 
 const SECAO: Record<Resultado['tipo'], string> = {
@@ -122,7 +123,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const resultados = useMemo<Resultado[]>(() => {
     const t = chave(termo);
     // Campo vazio: as três coisas que a equipe mais começa do zero.
-    if (!t) return ACOES.map((a) => ({ tipo: 'acao' as const, ...a }));
+    if (!t) return ACOES.filter((a) => possoCriar(a.id)).map((a) => ({ tipo: 'acao' as const, ...a }));
 
     const numeros = digitos(termo);
     const fora: Resultado[] = [];
@@ -262,7 +263,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             </div>
           ) : (
             resultados.map((r, i) => {
-              const Icone = ICONE[r.tipo === 'acao' ? r.id : r.tipo];
+              const Icone = r.tipo === 'acao' ? ICONE_DA_ACAO[r.id] : ICONE[r.tipo];
               const novaSecao = r.tipo !== secaoAnterior;
               secaoAnterior = r.tipo;
               return (

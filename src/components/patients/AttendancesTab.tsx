@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { Attendance, SessionPlan } from '../../types';
 import { formatDateOnly } from '../../utils/formatters';
+import { posso } from '../../lib/estadoDaClinica';
 import { acompanhamentoComRegistro, acompanhamentoVisivel } from '../../utils/fichasClinicas';
 import { ausenciaAvisada } from '../../utils/agendamentoLink';
 import {
@@ -177,7 +178,7 @@ const LinhaDeAtendimento: React.FC<{
     <BadgeDoStatus atendimento={atendimento} />
 
     <div className="flex items-center gap-0.5 ml-auto">
-      {ehPendente(atendimento) && (
+      {ehPendente(atendimento) && posso('agenda') && (
         <AcoesDoAgendamento
           atendimento={atendimento}
           onConfirmar={onConfirmar}
@@ -193,7 +194,7 @@ const LinhaDeAtendimento: React.FC<{
         que moram no mesmo formulário); nunca é cobrança. O custo dos materiais não aparece aqui:
         a ficha da paciente é aberta ao lado dela — ele fica no Financeiro.
       */}
-      {acompanhamentoVisivel(atendimento) && (
+      {acompanhamentoVisivel(atendimento) && posso('saude') && (
         <button
           type="button"
           onClick={() => onAcompanhamento(atendimento)}
@@ -213,6 +214,8 @@ const LinhaDeAtendimento: React.FC<{
         </button>
       )}
 
+      {posso('agenda') && (
+        <>
       <button
         type="button"
         onClick={() => onEditar(atendimento)}
@@ -231,6 +234,8 @@ const LinhaDeAtendimento: React.FC<{
       >
         <Trash2 className="w-4 h-4" />
       </button>
+        </>
+      )}
     </div>
   </div>
 );
@@ -302,13 +307,15 @@ export const AttendancesTab: React.FC<AttendancesTabProps> = ({
       <div className="glass-card rounded-sm py-14 text-center">
         <CalendarClock className="w-8 h-8 text-gray-300 mx-auto mb-3" />
         <p className="text-sm text-gray-500">Nenhum atendimento de {primeiroNome} ainda.</p>
-        <button
-          type="button"
-          onClick={onNovo}
-          className="mt-3 text-xs font-semibold text-brand hover:underline"
-        >
-          Registrar o primeiro
-        </button>
+        {posso('agenda') && (
+          <button
+            type="button"
+            onClick={onNovo}
+            className="mt-3 text-xs font-semibold text-brand hover:underline"
+          >
+            Registrar o primeiro
+          </button>
+        )}
       </div>
     );
   }
@@ -366,7 +373,7 @@ export const AttendancesTab: React.FC<AttendancesTabProps> = ({
                 )}
               </button>
 
-              <div className="flex items-center gap-0.5 ml-auto">
+              {posso('agenda') && <div className="flex items-center gap-0.5 ml-auto">
                 {progresso.encerrado ? (
                   <button
                     type="button"
@@ -397,7 +404,7 @@ export const AttendancesTab: React.FC<AttendancesTabProps> = ({
                 >
                   <Link2Off className="w-4 h-4" />
                 </button>
-              </div>
+              </div>}
             </div>
 
             {aberto && (
@@ -426,7 +433,7 @@ export const AttendancesTab: React.FC<AttendancesTabProps> = ({
                   })
                 )}
 
-                <div className="px-4 py-3 border-t border-white/70">
+                {posso('agenda') && <div className="px-4 py-3 border-t border-white/70">
                   <button
                     type="button"
                     onClick={() => onAdicionarSessao(plano.id)}
@@ -441,7 +448,7 @@ export const AttendancesTab: React.FC<AttendancesTabProps> = ({
                     <Plus className="w-3.5 h-3.5" />
                     Adicionar sessão
                   </button>
-                </div>
+                </div>}
               </div>
             )}
           </div>

@@ -48,8 +48,9 @@ interface AgendaDiaMobileProps {
   professionals: Professional[];
   rotulosDePlano: Map<string, string>;
   onAbrirAtendimento: (a: Attendance) => void;
-  onNovoEm: (data: DataISO, hora: string) => void;
-  onConfirmar: (a: Attendance) => void;
+  /** Ausente para quem só vê a agenda: o horário livre aparece sem o toque. */
+  onNovoEm?: (data: DataISO, hora: string) => void;
+  onConfirmar?: (a: Attendance) => void;
   /** O link de confirmação não saiu — o aviso vai para o topo da agenda. */
   onErro: (mensagem: string | null) => void;
 }
@@ -234,6 +235,11 @@ export const AgendaDiaMobile: React.FC<AgendaDiaMobileProps> = ({
                   />
                 </div>
               </div>
+            ) : !onNovoEm ? (
+              <div className="flex items-center gap-3 min-h-[56px] border-t border-ink/8">
+                <Hora>{linha.hora}</Hora>
+                <span className="text-[14px] font-medium text-muted">Livre</span>
+              </div>
             ) : (
               <button
                 type="button"
@@ -269,7 +275,7 @@ const CartaoDeAtendimento: React.FC<{
   professionals: Professional[];
   rotuloDoPlano?: string;
   onAbrir: (a: Attendance) => void;
-  onConfirmar: (a: Attendance) => void;
+  onConfirmar?: (a: Attendance) => void;
   onErro: (mensagem: string | null) => void;
 }> = ({
   atendimento,
@@ -366,7 +372,7 @@ const CartaoDeAtendimento: React.FC<{
       </button>
 
       {/* Confirmar não passa pelo detalhe: é o gesto mais repetido do dia da recepção. */}
-      {pendente && (
+      {pendente && onConfirmar && (
         <span className="flex items-center gap-0.5 pr-1.5 shrink-0">
           {!confirmado && temWhatsApp(telefone) && (
             <button

@@ -29,7 +29,8 @@ interface AgendaToolbarProps {
   onAnterior: () => void;
   onProximo: () => void;
   onHoje: () => void;
-  onNovo: () => void;
+  /** Ausente para quem só vê a agenda. */
+  onNovo?: () => void;
   /** A faixa da semana — só no celular, na vista de dia. */
   semana?: React.ReactNode;
 }
@@ -102,14 +103,14 @@ export const AgendaToolbar: React.FC<AgendaToolbarProps> = ({
           <ChevronRight className="w-5 h-5" />
         </BotaoDeSeta>
         {/* No celular o "+" da barra de baixo e os horários livres já criam; aqui é o desktop. */}
-        <button
+        {onNovo && <button
           type="button"
           onClick={onNovo}
           className="hidden sm:inline-flex items-center gap-2 h-10 ml-2 px-4 rounded-full bg-brand-light text-ink text-[14px] font-semibold hover:brightness-105 active:scale-[.97] transition"
         >
           <CalendarPlus className="w-[18px] h-[18px]" />
           Agendar
-        </button>
+        </button>}
       </div>
     </div>
 

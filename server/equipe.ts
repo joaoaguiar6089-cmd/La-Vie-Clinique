@@ -1,11 +1,13 @@
 import crypto from 'node:crypto';
 import express, { type Request, type Response, type Router } from 'express';
 import type { Auth, UserRecord } from 'firebase-admin/auth';
-import { FieldValue, type Firestore } from 'firebase-admin/firestore';
+import { FieldValue, type DocumentData, type Firestore } from 'firebase-admin/firestore';
 import { ehZulia } from '../src/lib/projetoFirebase';
-import { mesmaEquipe, uidsDaEquipe } from '../src/utils/equipe';
+import { equipeInteira, mesmaEquipe, uidsDaEquipe } from '../src/utils/equipe';
+import { FUNCOES, papelValido } from '../src/utils/funcoes';
 import { limitesDoPlano } from '../src/utils/planos';
 import { authAdmin, bancoAdmin, servidorGerenciaLogins } from './firebaseAdmin';
+import { baseComFuncoes, registroDoHistorico } from './historico';
 import { loginDoPedido, type LoginDoPainel, type Papel } from './login';
 
 // ==========================================
@@ -97,8 +99,15 @@ export class ErroDaEquipe extends Error {
 
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 
-const papelValido = (valor: unknown): Papel | null =>
-  valor === 'admin' || valor === 'profissional' ? valor : null;
+/**
+ * Recepção e Financeiro só existem com o banco da clínica já preparado: antes disso, o custo ainda
+ * mora no documento que toda a equipe lê, e a função prometeria um limite que não há.
+ */
+const conferirFuncao = (papel: Papel, clinica: DocumentData | undefined) => {
+  if (papel !== 'admin' && papel !== 'profissional' && !baseComFuncoes(clinica)) {
+    throw new ErroDaEquipe(409, 'funcao-ainda-nao-disponivel');
+  }
+};
 
 /** Uma senha que ninguém usa: a profissional define a dela pelo e-mail de convite. */
 const senhaDescartavel = () => `${crypto.randomBytes(24).toString('base64url')}-Aa1`;
@@ -117,23 +126,72 @@ const loginDaClinica = async (auth: Auth, uid: unknown, clinicaId: string): Prom
   return usuario;
 };
 
-/** Grava `uid` no índice (ou tira, com `papel` nulo), conferindo que sobra uma admin. */
-const atualizarIndice = async (db: Firestore, clinicaId: string, uid: string, papel: Papel | null) => {
+type Membro = { uid?: string; name?: string; email?: string };
+
+/** O nome de um login na lista da equipe, ou o e-mail dele. */
+const nomeNaEquipe = (equipe: Membro[], uid: string, email?: string | null): string =>
+  equipe.find((p) => p?.uid === uid || (!!email && p?.email?.trim().toLowerCase() === email))?.name || email || 'Sem nome';
+
+/**
+ * Grava `uid` no índice (ou tira, com `papel` nulo), conferindo que sobra uma admin — e, no mesmo
+ * lote, o registro no histórico: quem mudou o acesso de quem.
+ */
+const atualizarIndice = async (
+  db: Firestore,
+  clinicaId: string,
+  quemPede: { uid: string; email: string | null },
+  { uid, email }: { uid: string; email?: string | null },
+  papel: Papel | null
+) => {
   const ref = db.doc(`clinicas/${clinicaId}`);
   await db.runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
+    const [snap, perfil] = await tx.getAll(ref, db.doc(`clinicas/${clinicaId}/clinic_settings/main_profile`));
     if (!snap.exists) throw new ErroDaEquipe(404, 'clinica-nao-encontrada');
     const indice = (snap.data()?.equipe || {}) as Indice;
-    if (indice[uid] === 'admin' && papel !== 'admin' && outrasAdmins(indice, uid) === 0) {
+    const antes = indice[uid] as Papel | undefined;
+    if (antes === 'admin' && papel !== 'admin' && outrasAdmins(indice, uid) === 0) {
       throw new ErroDaEquipe(409, 'ultima-admin');
     }
     tx.update(ref, { [`equipe.${uid}`]: papel ?? FieldValue.delete(), atualizadaEm: new Date().toISOString() });
+    if (!baseComFuncoes(snap.data()) || antes === (papel ?? undefined)) return;
+
+    const equipe: Membro[] = equipeInteira(perfil.data());
+    const nome = nomeNaEquipe(equipe, uid, email);
+    const [doc, dados] = registroDoHistorico(
+      db,
+      clinicaId,
+      { uid: quemPede.uid, nome: nomeNaEquipe(equipe, quemPede.uid, quemPede.email) },
+      {
+        area: 'equipe',
+        acao: papel === null ? 'desativou' : antes ? 'mudou-funcao' : 'liberou-acesso',
+        alvoId: uid,
+        alvoNome: nome,
+        resumo:
+          papel === null
+            ? `Desativou o acesso de ${nome}`
+            : antes
+              ? `Mudou a função de ${nome}`
+              : `Liberou o acesso de ${nome} como ${FUNCOES[papel].rotulo}`,
+        mudancas: [
+          {
+            campo: 'Função',
+            de: antes ? FUNCOES[antes]?.rotulo || antes : 'Sem acesso',
+            para: papel ? FUNCOES[papel].rotulo : 'Sem acesso',
+          },
+        ],
+      }
+    );
+    tx.set(doc, dados);
   });
 };
+
+/** Quem pediu a mudança, para o histórico. */
+type QuemPede = { uid: string; email: string | null };
 
 export async function criarLoginDaEquipe(
   { auth, db }: { auth: Auth; db: Firestore },
   clinicaId: string,
+  quemPede: QuemPede,
   pedido: { email?: unknown; papel?: unknown }
 ): Promise<{ uid: string; jaExistia: boolean }> {
   const email = typeof pedido.email === 'string' ? pedido.email.trim().toLowerCase() : '';
@@ -145,6 +203,7 @@ export async function criarLoginDaEquipe(
   const clinica = (await db.doc(`clinicas/${clinicaId}`).get()).data() || {};
   const ativos = Object.keys((clinica.equipe || {}) as Record<string, unknown>).length;
   if (ativos >= limitesDoPlano(clinica.plano).logins) throw new ErroDaEquipe(403, 'limite-do-plano');
+  conferirFuncao(papel, clinica);
 
   const existente = await auth.getUserByEmail(email).catch(() => null);
   if (existente) {
@@ -152,7 +211,7 @@ export async function criarLoginDaEquipe(
     // clínica, que alguém poderia ter aberto com o e-mail da profissional — não é reaproveitado.
     if (existente.customClaims?.clinicaId !== clinicaId) throw new ErroDaEquipe(409, 'email-em-uso');
     // Da mesma clínica: um login desativado que volta.
-    await atualizarIndice(db, clinicaId, existente.uid, papel);
+    await atualizarIndice(db, clinicaId, quemPede, { uid: existente.uid, email }, papel);
     await auth.setCustomUserClaims(existente.uid, { ...existente.customClaims, clinicaId, papel });
     await auth.updateUser(existente.uid, { disabled: false });
     return { uid: existente.uid, jaExistia: true };
@@ -160,32 +219,36 @@ export async function criarLoginDaEquipe(
 
   const usuario = await auth.createUser({ email, password: senhaDescartavel(), emailVerified: false });
   await auth.setCustomUserClaims(usuario.uid, { clinicaId, papel });
-  await atualizarIndice(db, clinicaId, usuario.uid, papel);
+  await atualizarIndice(db, clinicaId, quemPede, { uid: usuario.uid, email }, papel);
   return { uid: usuario.uid, jaExistia: false };
 }
+
+const usuarioDoIndice = (u: UserRecord) => ({ uid: u.uid, email: u.email?.toLowerCase() });
 
 export async function mudarPapelNaEquipe(
   { auth, db }: { auth: Auth; db: Firestore },
   clinicaId: string,
+  quemPede: QuemPede,
   pedido: { uid?: unknown; papel?: unknown }
 ): Promise<void> {
   const papel = papelValido(pedido.papel);
   if (!papel) throw new ErroDaEquipe(400, 'papel-invalido');
+  conferirFuncao(papel, (await db.doc(`clinicas/${clinicaId}`).get()).data());
   const usuario = await loginDaClinica(auth, pedido.uid, clinicaId);
   // O índice primeiro: é ele que barra tirar a última admin.
-  await atualizarIndice(db, clinicaId, usuario.uid, papel);
+  await atualizarIndice(db, clinicaId, quemPede, usuarioDoIndice(usuario), papel);
   await auth.setCustomUserClaims(usuario.uid, { ...usuario.customClaims, clinicaId, papel });
 }
 
 export async function desativarLoginDaEquipe(
   { auth, db }: { auth: Auth; db: Firestore },
   clinicaId: string,
-  quemPede: string,
+  quemPede: QuemPede,
   pedido: { uid?: unknown }
 ): Promise<void> {
   const usuario = await loginDaClinica(auth, pedido.uid, clinicaId);
-  if (usuario.uid === quemPede) throw new ErroDaEquipe(409, 'desativar-a-si-mesma');
-  await atualizarIndice(db, clinicaId, usuario.uid, null);
+  if (usuario.uid === quemPede.uid) throw new ErroDaEquipe(409, 'desativar-a-si-mesma');
+  await atualizarIndice(db, clinicaId, quemPede, usuarioDoIndice(usuario), null);
   // A claim fica: se a clínica criar o login de novo com o mesmo e-mail, ele volta (ver acima).
   await auth.updateUser(usuario.uid, { disabled: true });
   // O token que ela já tem vale por até uma hora; com isto, o servidor o recusa na hora
@@ -251,20 +314,20 @@ export function criarRotasDaEquipe(opcoes: OpcoesDaEquipe = {}): Router {
   rotas.post('/criar-login', async (req, res) => {
     const p = await preparar(req, res);
     if (!p) return;
-    await responder(res, 'criar login', () => criarLoginDaEquipe(p.acesso, p.clinicaId, req.body || {}));
+    await responder(res, 'criar login', () => criarLoginDaEquipe(p.acesso, p.clinicaId, p.login, req.body || {}));
   });
 
   rotas.post('/mudar-papel', async (req, res) => {
     const p = await preparar(req, res);
     if (!p) return;
-    await responder(res, 'mudar papel', () => mudarPapelNaEquipe(p.acesso, p.clinicaId, req.body || {}));
+    await responder(res, 'mudar papel', () => mudarPapelNaEquipe(p.acesso, p.clinicaId, p.login, req.body || {}));
   });
 
   rotas.post('/desativar', async (req, res) => {
     const p = await preparar(req, res);
     if (!p) return;
     await responder(res, 'desativar', () =>
-      desativarLoginDaEquipe(p.acesso, p.clinicaId, p.login.uid, req.body || {})
+      desativarLoginDaEquipe(p.acesso, p.clinicaId, p.login, req.body || {})
     );
   });
 

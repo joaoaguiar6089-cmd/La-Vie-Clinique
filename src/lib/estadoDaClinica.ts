@@ -1,6 +1,9 @@
 import { ehZulia } from './projetoFirebase';
 import { clinicaDoLink, idDeClinicaValido } from '../utils/clinicas';
 import { META_DA_CLINICA, enderecoDoCaminho, enderecoValido } from '../utils/enderecoNoLink';
+import { podeFazer, type Papel, type Permissao } from '../utils/funcoes';
+import type { AppView } from '../types';
+import { PERMISSAO_DA_TELA, PERMISSAO_DE_CRIAR, type AcaoDeCriacao } from '../utils/telasDaFuncao';
 
 /**
  * A clínica do login (ou do link da paciente) — o estado de `src/lib/clinicaAtual.ts`, num módulo
@@ -38,6 +41,63 @@ export function enderecoDaClinica(): string | null {
 export function definirEnderecoDaClinica(novo: string | null): void {
   endereco = clinicaId ? enderecoValido(novo) || null : null;
 }
+
+// ==========================================
+// A FUNÇÃO DO LOGIN
+// ==========================================
+
+let papel: Papel | null = null;
+
+/** A função do login na clínica, definida ao entrar — antes de qualquer leitura do painel. */
+export function definirPapelAtual(novo: Papel | null): void {
+  papel = novo;
+}
+
+export function papelAtual(): Papel | null {
+  return papel;
+}
+
+/**
+ * O login desta aba pode fazer isto? É o que as telas usam para esconder o que a função não
+ * alcança. Quem confere de verdade são as regras do banco (ver `src/utils/funcoes.ts`).
+ *
+ * Uma função comum, e não um contexto do React, porque os serviços também perguntam: a função só
+ * muda com a página recarregando, então não há tela para atualizar.
+ *
+ * No legado não há funções: a equipe alcança tudo, como sempre (o painel financeiro de lá segue
+ * pela marca de admin do perfil).
+ */
+export const posso = (permissao: Permissao): boolean => !ehZulia || podeFazer(papel, permissao);
+
+export const possoAbrir = (tela: AppView): boolean => {
+  const exige = PERMISSAO_DA_TELA[tela];
+  return !exige || posso(exige);
+};
+
+export const possoCriar = (acao: AcaoDeCriacao): boolean => posso(PERMISSAO_DE_CRIAR[acao]);
+
+// ==========================================
+// A VERSÃO DA BASE DA CLÍNICA
+// ==========================================
+
+/** Custos e fotos em coleções próprias, funções novas na equipe e histórico de alterações. */
+export const BASE_COM_FUNCOES = 2;
+
+let versao = 1;
+
+/**
+ * Até onde o banco desta clínica já foi preparado (`clinicas/{c}.versaoDaBase`, que só o servidor
+ * grava — `scripts/ligar-funcoes.ts`). O app publicado e o banco não mudam no mesmo instante:
+ * enquanto a versão nova da base não foi ligada, o painel grava e lê do jeito antigo, e publicar o
+ * site antes de preparar o banco não quebra nada.
+ */
+export function definirVersaoDaBase(nova: unknown): void {
+  versao = typeof nova === 'number' && nova >= 1 ? nova : 1;
+}
+
+export const versaoDaBase = (): number => versao;
+
+export const baseComFuncoes = (): boolean => versao >= BASE_COM_FUNCOES;
 
 /** O id que o servidor pôs na página de um link com o nome da clínica (`META_DA_CLINICA`). */
 const clinicaMarcadaNaPagina = (): string | null =>

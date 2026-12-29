@@ -67,6 +67,8 @@ import { FichaFillModal } from '../fichas/FichaFillModal';
 import { perguntaDoAcompanhamento } from '../fichas/perguntaDoAcompanhamento';
 import { alvoDoAtendimento, dependentesDoAtendimento } from '../../utils/fichasClinicas';
 import { salvarAtendimento } from '../../services/attendanceWorkflow';
+import { posso } from '../../lib/estadoDaClinica';
+import { avisoDeExclusaoComRelatorio } from '../fichas/avisoDeExclusaoComRelatorio';
 import { membrosDaVisita, visitaComoUmAtendimento } from '../../utils/visitas';
 import { EscolhaDoRelatorio } from '../fichas/EscolhaDoRelatorio';
 import { useRecibos } from '../recibos/RecibosContext';
@@ -151,6 +153,8 @@ export const PatientsModule: React.FC<PatientsModuleProps> = ({
   /** A junção em andamento. Sem `b`, o painel pede a outra. */
   const [juncao, setJuncao] = useState<{ a: LinhaDePaciente; b?: LinhaDePaciente } | null>(null);
   const recibosCtx = useRecibos();
+  /** Juntar, arquivar e excluir levam as fichas de saúde junto: são de quem as alcança. */
+  const podeJuntarEArquivar = posso('saude');
 
   useEffect(() => {
     const unsubPacientes = subscribeToPatients(
@@ -365,7 +369,7 @@ export const PatientsModule: React.FC<PatientsModuleProps> = ({
     }
     // Compareceu: o relatório é o passo seguinte, e é agora que a profissional lembra. Com mais de
     // um procedimento, a janela oferece o relatório de cada um.
-    if (formAtendimento?.modo === 'confirmacao') {
+    if (formAtendimento?.modo === 'confirmacao' && posso('saude')) {
       if (registros.length > 1) {
         setRelatoriosDaVisita(registros);
       } else {
@@ -409,6 +413,11 @@ export const PatientsModule: React.FC<PatientsModuleProps> = ({
   };
 
   const pedirExclusaoDeAtendimento = (a: Attendance) => {
+    const impedida = avisoDeExclusaoComRelatorio(a);
+    if (impedida) {
+      setConfirmacao(impedida);
+      return;
+    }
     setConfirmacao({
       titulo: 'Excluir este atendimento?',
       mensagem: `${nomeDosProcedimentos(a)} — ${a.data.split('-').reverse().join('/')}.\n\nO registro e as observações${
@@ -665,10 +674,14 @@ export const PatientsModule: React.FC<PatientsModuleProps> = ({
           currentProfessionalId={currentProfessionalId}
           onVoltar={() => setPacienteAbertoId(null)}
           onSalvarPaciente={savePatient}
-          onJuntarComOutro={() => {
-            const linha = linhas.find((l) => l.id === pacienteAberto.id);
-            if (linha) setJuncao({ a: linha });
-          }}
+          onJuntarComOutro={
+            podeJuntarEArquivar
+              ? () => {
+                  const linha = linhas.find((l) => l.id === pacienteAberto.id);
+                  if (linha) setJuncao({ a: linha });
+                }
+              : undefined
+          }
           onSalvarFicha={saveAnamnesisRecord}
           onExcluirFicha={deleteAnamnesisRecord}
           onNovoAtendimento={() => abrirFormulario({ modo: 'novo' })}
@@ -776,8 +789,8 @@ export const PatientsModule: React.FC<PatientsModuleProps> = ({
         filtro={filtro}
         onFiltro={setFiltro}
         onAbrirPaciente={setPacienteAbertoId}
-        onNovoPaciente={abrirCadastro}
-        onExcluirPaciente={pedirExclusao}
+        onNovoPaciente={posso('agenda') ? abrirCadastro : undefined}
+        onExcluirPaciente={podeJuntarEArquivar ? pedirExclusao : undefined}
         arquivadas={arquivadas}
         arquivadasCarregando={arquivadasCarregando}
         onAbrirArquivada={(id) => {
@@ -785,9 +798,9 @@ export const PatientsModule: React.FC<PatientsModuleProps> = ({
           window.scrollTo({ top: 0 });
         }}
         onExcluirDoArquivo={pedirExclusaoDefinitiva}
-        totalRepetidos={repetidos.length}
+        totalRepetidos={podeJuntarEArquivar ? repetidos.length : 0}
         onVerRepetidos={() => setRepetidosAbertos(true)}
-        onJuntarPaciente={(linha) => setJuncao({ a: linha })}
+        onJuntarPaciente={podeJuntarEArquivar ? (linha) => setJuncao({ a: linha }) : undefined}
       />
 
       <NewPatientModal

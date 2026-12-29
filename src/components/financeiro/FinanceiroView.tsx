@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowDownRight, ArrowUpRight, ChevronRight } from 'lucide-react';
 import { Attendance, ClinicProfile, Patient, Procedure, Professional, Quote } from '../../types';
+import { posso } from '../../lib/estadoDaClinica';
 import { formatBRL, formatDateOnly } from '../../utils/formatters';
 import { hojeISO, nomeDosProcedimentos } from '../../utils/attendances';
 import { MateriaisDoAtendimentoPanel } from '../estoque/MateriaisDoAtendimentoPanel';
@@ -40,8 +41,8 @@ import {
  * Nenhuma leitura nova no Firestore: os orçamentos já vivem em memória, e é por isso que trocar
  * o período não custa nada.
  *
- * O painel é a aba "Painel" do Financeiro, e só a administradora a vê. As outras, "Orçamentos" e
- * "Simulação de custo", são de toda a equipe — ver `FinanceiroView`, no fim do arquivo.
+ * O painel é a aba "Painel" do Financeiro, da administradora e de quem cuida do financeiro. As
+ * outras abas também dependem da função — ver `FinanceiroView`, no fim do arquivo.
  */
 
 interface PainelFinanceiroProps {
@@ -61,7 +62,9 @@ interface FinanceiroViewProps extends PainelFinanceiroProps {
   clinic: ClinicProfile;
   /** Quem está logada — a dona das simulações que criar. */
   autor: { uid: string; nome: string } | null;
-  /** O painel é só das administradoras; os orçamentos e a simulação de custo, de todas. */
+  /** Vê o painel (faturamento e margem). No legado, só a administradora. */
+  vePainel: boolean;
+  /** A administradora vê as simulações de custo de todas; as outras, as próprias. */
   ehAdmin: boolean;
   /** A aba de orçamentos está aberta — é a view `quotes` do App. */
   naAbaDeOrcamentos: boolean;
@@ -536,18 +539,18 @@ type AbaDoFinanceiro = 'orcamentos' | 'painel' | 'simulacao';
  * chegam os pedidos de navegação ("Criar → Orçamento", o orçamento da página da paciente) —, e o
  * painel de orçamentos chega montado em `orcamentos`.
  *
- * **O painel continua só das administradoras.** É o único lugar do sistema onde a receita da casa
- * aparece inteira, e numa clínica com equipe isso não é informação de todo mundo — a trava é de
- * tela, não de banco: quem abrir o console continua lendo os orçamentos, que é o que as regras do
- * Firestore permitem.
+ * **O painel é da administradora e do financeiro.** É o único lugar do sistema onde a receita da
+ * casa aparece inteira, e numa clínica com equipe isso não é informação de todo mundo — a trava é
+ * de tela, não de banco: quem abrir o console continua lendo os orçamentos, que toda a equipe usa.
  *
- * **A simulação de custo é de toda a equipe.** É a profissional que precisa saber quanto do
- * procedimento vai embora em material.
+ * **A simulação de custo é de quem alcança os custos.** É a profissional que precisa saber quanto
+ * do procedimento vai embora em material; a recepção fica só com os orçamentos, sem abas.
  */
 export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
   pacientes,
   clinic,
   autor,
+  vePainel,
   ehAdmin,
   naAbaDeOrcamentos,
   onAbrirOrcamentos,
@@ -555,15 +558,16 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
   orcamentos,
   ...painel
 }) => {
+  const veCustos = posso('custos');
   /** A aba fora dos orçamentos — a que volta ao trocar de aba dentro do Financeiro. */
-  const [outraAba, setOutraAba] = useState<Exclude<AbaDoFinanceiro, 'orcamentos'>>(ehAdmin ? 'painel' : 'simulacao');
-  const abaFora = !ehAdmin && outraAba === 'painel' ? 'simulacao' : outraAba;
+  const [outraAba, setOutraAba] = useState<Exclude<AbaDoFinanceiro, 'orcamentos'>>(vePainel ? 'painel' : 'simulacao');
+  const abaFora = !vePainel && outraAba === 'painel' ? 'simulacao' : outraAba;
   const ativa: AbaDoFinanceiro = naAbaDeOrcamentos ? 'orcamentos' : abaFora;
 
   const abas = [
     { id: 'orcamentos' as const, rotulo: 'Orçamentos' },
-    ...(ehAdmin ? [{ id: 'painel' as const, rotulo: 'Painel' }] : []),
-    { id: 'simulacao' as const, rotulo: 'Simulação de custo' },
+    ...(vePainel ? [{ id: 'painel' as const, rotulo: 'Painel' }] : []),
+    ...(veCustos ? [{ id: 'simulacao' as const, rotulo: 'Simulação de custo' }] : []),
   ];
 
   const selecionar = (id: AbaDoFinanceiro) => {
@@ -578,7 +582,9 @@ export const FinanceiroView: React.FC<FinanceiroViewProps> = ({
 
   return (
     <div className="max-w-4xl mx-auto sm:px-8 pt-3 sm:pt-8 pb-6 flex flex-col gap-3 sm:gap-4">
-      <AbasSublinhadas className="mx-5 sm:mx-0" abas={abas} ativa={ativa} onSelecionar={selecionar} />
+      {abas.length > 1 && (
+        <AbasSublinhadas className="mx-5 sm:mx-0" abas={abas} ativa={ativa} onSelecionar={selecionar} />
+      )}
       {ativa === 'orcamentos' ? (
         <div className="px-5 sm:px-0">{orcamentos}</div>
       ) : ativa === 'painel' ? (

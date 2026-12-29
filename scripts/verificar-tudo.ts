@@ -19,6 +19,7 @@ const COM_EMULADOR = new Set([
   'dono-zulia',
   'endereco-da-clinica',
   'ficha-publica',
+  'ligar-funcoes',
   'migracao-la-vie',
   'navegacao-do-painel',
   'ponta-a-ponta-legado',

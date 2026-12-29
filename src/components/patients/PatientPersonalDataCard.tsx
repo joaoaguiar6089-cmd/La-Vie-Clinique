@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useState } from 'react';
 import { AlertCircle, Check, ChevronDown, Download, IdCard, Loader2, Merge, Pencil, X } from 'lucide-react';
+import { posso } from '../../lib/estadoDaClinica';
 import { baixarCopiaDaPaciente } from '../../services/copiaDosDados';
 import { Patient } from '../../types';
 import { formatCpf, formatDateOnly } from '../../utils/formatters';
@@ -7,7 +8,8 @@ import { PatientFields, PatientFormValues, formToPatient, patientToForm } from '
 
 interface PatientPersonalDataCardProps {
   patient: Patient;
-  onSalvar: (patient: Patient) => Promise<void>;
+  /** Ausente para quem só vê o cadastro. */
+  onSalvar?: (patient: Patient) => Promise<void>;
   /** "Juntar com outro cadastro": ela tem dois, e os dados se completam um no outro. */
   onJuntar?: () => void;
 }
@@ -85,6 +87,7 @@ export const PatientPersonalDataCard: React.FC<PatientPersonalDataCardProps> = (
   };
 
   const salvar = async () => {
+    if (!onSalvar) return;
     if (!form.nome.trim()) {
       setErro('O nome do paciente é obrigatório.');
       return;
@@ -181,7 +184,8 @@ export const PatientPersonalDataCard: React.FC<PatientPersonalDataCardProps> = (
             </>
           ) : (
             <>
-              <button
+              {/* A cópia leva as fichas e as fotos: é de quem as alcança. */}
+              {posso('saude') && <button
                 type="button"
                 onClick={() => void baixarDados()}
                 disabled={baixando}
@@ -190,7 +194,7 @@ export const PatientPersonalDataCard: React.FC<PatientPersonalDataCardProps> = (
               >
                 {baixando ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
                 {baixando ? 'Preparando a cópia…' : 'Baixar os dados dela'}
-              </button>
+              </button>}
               {onJuntar && (
                 <button
                   type="button"
@@ -201,14 +205,14 @@ export const PatientPersonalDataCard: React.FC<PatientPersonalDataCardProps> = (
                   Juntar com outro cadastro
                 </button>
               )}
-              <button
+              {onSalvar && <button
                 type="button"
                 onClick={() => setEditando(true)}
                 className="flex items-center gap-1.5 min-h-[40px] px-3 rounded-sm bg-white/70 border border-gray-200 text-xs font-medium text-gray-600 hover:text-brand hover:border-brand/40 transition-colors"
               >
                 <Pencil className="w-3.5 h-3.5" />
                 Editar
-              </button>
+              </button>}
             </>
           )}
         </div>

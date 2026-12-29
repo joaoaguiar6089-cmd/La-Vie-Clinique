@@ -11,6 +11,7 @@ import {
   Edit3,
   FileText,
   Gem,
+  History,
   Image as ImageIcon,
   KeyRound,
   Loader2,
@@ -25,7 +26,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { AgendaExpedienteDia, ClinicProfile, Professional } from '../types';
+import { AgendaExpedienteDia, ClinicProfile, PessoaDeApoio, Professional } from '../types';
 import { AGENDA_DEFAULTS, INTERVALOS_DISPONIVEIS } from '../utils/agenda';
 import { mascararHora } from './common/MaskedDateTimeInput';
 import { GoogleAgendaConexoes } from './agenda/GoogleAgendaConexoes';
@@ -37,7 +38,10 @@ import {
   mudarPapelNaClinica,
 } from '../services/equipeApi';
 import { ehZulia } from '../lib/projetoFirebase';
-import { clinicaAtual, gravarLocal, lerLocal } from '../lib/estadoDaClinica';
+import { baseComFuncoes, clinicaAtual, gravarLocal, lerLocal, posso } from '../lib/estadoDaClinica';
+import { useFuncoesDosLogins } from '../services/planoDaClinica';
+import { comFuncao, equipeInteira, funcaoNoPerfil } from '../utils/equipe';
+import { FUNCOES, PAPEIS, type Papel } from '../utils/funcoes';
 import { MeuPlano } from './plano/MeuPlano';
 import { ImageCropperModal, AspectOption } from './ImageCropperModal';
 import { ClinicLogo, clinicMonogram, resolveClinicLogoUrl } from './ClinicLogo';
@@ -50,6 +54,7 @@ import { ConfirmDialog, ConfirmRequest } from './ConfirmDialog';
 import { SecaoDocumentos } from './ajustes/SecaoDocumentos';
 import { SecaoCelular } from './ajustes/SecaoCelular';
 import { SecaoDados } from './ajustes/SecaoDados';
+import { SecaoHistorico } from './ajustes/SecaoHistorico';
 import { SecaoMensagens } from './ajustes/SecaoMensagens';
 import { NomeNosLinks } from './ajustes/NomeNosLinks';
 
@@ -80,13 +85,14 @@ const CLINIC_LOGO_ASPECTS: AspectOption[] = [
  * página única de formulário, com um índice de âncoras no topo, onde o expediente da agenda ficava
  * a dez rolagens do nome da clínica e nada dizia o que cada bloco fazia.
  */
-type IdDaSecao = 'plano' | 'identidade' | 'contato' | 'equipe' | 'documentos' | 'catalogo' | 'agenda' | 'mensagens' | 'celular' | 'dados';
+type IdDaSecao = 'plano' | 'identidade' | 'contato' | 'equipe' | 'historico' | 'documentos' | 'catalogo' | 'agenda' | 'mensagens' | 'celular' | 'dados';
 
 const SECOES: Record<IdDaSecao, { rotulo: string; descricao: string; icone: React.ElementType }> = {
   plano: { rotulo: 'Plano', descricao: 'Uso, limites e assinatura', icone: Gem },
   identidade: { rotulo: 'Identidade', descricao: 'Nome, slogan e logo', icone: Building2 },
   contato: { rotulo: 'Contato e endereço', descricao: 'WhatsApp, endereço, Google Maps e CNPJ', icone: Phone },
-  equipe: { rotulo: 'Equipe', descricao: 'Profissionais e logins de acesso', icone: Stethoscope },
+  equipe: { rotulo: 'Equipe', descricao: 'Pessoas, funções e logins de acesso', icone: Stethoscope },
+  historico: { rotulo: 'Histórico', descricao: 'Quem mudou o quê, e quando', icone: History },
   documentos: { rotulo: 'Documentos (PDF)', descricao: 'Cor, fontes e logo do orçamento, recibo e fichas', icone: FileText },
   catalogo: { rotulo: 'Catálogo', descricao: 'Textos do catálogo em PDF', icone: Sparkles },
   agenda: { rotulo: 'Agenda', descricao: 'Horários, grade, salas e Google Agenda', icone: CalendarDays },
@@ -96,7 +102,7 @@ const SECOES: Record<IdDaSecao, { rotulo: string; descricao: string; icone: Reac
 };
 
 const GRUPOS: { titulo: string; secoes: IdDaSecao[] }[] = [
-  { titulo: 'Clínica', secoes: ['plano', 'identidade', 'contato', 'equipe'] },
+  { titulo: 'Clínica', secoes: ['plano', 'identidade', 'contato', 'equipe', 'historico'] },
   { titulo: 'Documentos', secoes: ['documentos', 'catalogo'] },
   { titulo: 'Atendimento', secoes: ['agenda', 'mensagens'] },
   { titulo: 'App e dados', secoes: ['celular', 'dados'] },
@@ -118,6 +124,8 @@ interface ClinicSettingsModalProps {
   currentUserUid?: string;
   /** Se a profissional logada tem poderes de admin (excluir contas, conceder/revogar admin). */
   isAdminUser: boolean;
+  /** Do histórico para a página da paciente. */
+  onAbrirPaciente?: (pacienteId: string) => void;
   /**
    * Na Zulia: o papel do próprio login acabou de mudar no servidor — o App pede um token novo,
    * para a claim nova valer já.
@@ -232,19 +240,31 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
   onSave,
   currentUserUid,
   isAdminUser,
+  onAbrirPaciente,
   onPapelDoLoginMudou,
 }) => {
   // "Plano" só na plataforma e só para a admin (é ela quem cuida do plano e do pagamento).
   const mostrarPlano = ehZulia && isAdminUser;
-  const grupos = GRUPOS.map((g) => ({ ...g, secoes: g.secoes.filter((s) => s !== 'plano' || mostrarPlano) }));
-  const primeira: IdDaSecao = mostrarPlano ? 'plano' : 'identidade';
+  /** Os Ajustes da clínica são da administradora; os outros só ligam o próprio aparelho e o próprio Google. */
+  const podeAjustar = posso('administrar');
+  const minhaAgenda = !podeAjustar && posso('agenda') && (clinic.professionals || []).some((p) => p.uid === currentUserUid);
+  const aparece = (s: IdDaSecao): boolean => {
+    if (s === 'celular') return true;
+    if (s === 'agenda' && minhaAgenda) return true;
+    if (!podeAjustar) return false;
+    if (s === 'plano') return mostrarPlano;
+    if (s === 'historico') return ehZulia && isAdminUser && baseComFuncoes();
+    return true;
+  };
+  const grupos = GRUPOS.map((g) => ({ ...g, secoes: g.secoes.filter(aparece) })).filter((g) => g.secoes.length > 0);
+  const primeira: IdDaSecao = grupos[0].secoes[0];
 
   /** A seção aberta. `null` no celular = a lista; no computador vale a primeira. */
   const [secao, setSecao] = useState<IdDaSecao | null>(() => {
     try {
       const salva = lerLocal(CHAVE_DA_SECAO) as IdDaSecao | null;
       // No celular a tela abre na lista; a seção lembrada só vale no computador.
-      if (salva && SECOES[salva] && (salva !== 'plano' || mostrarPlano) && window.matchMedia('(min-width: 1024px)').matches) return salva;
+      if (salva && SECOES[salva] && aparece(salva) && window.matchMedia('(min-width: 1024px)').matches) return salva;
     } catch {
       // sem localStorage: começa pela lista
     }
@@ -276,6 +296,9 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
   const [docTitle, setDocTitle] = useState('');
   const [docPhotoUrl, setDocPhotoUrl] = useState('');
   const [docEmail, setDocEmail] = useState('');
+  const [docFuncao, setDocFuncao] = useState<Papel>('profissional');
+  /** A função que vale é a do login, gravada pelo servidor; o perfil só guarda a lista. */
+  const funcoesDosLogins = useFuncoesDosLogins();
   /** Foto aguardando recorte: o arquivo recém-escolhido ou a foto atual que a usuária quer reajustar. */
   const [photoCropSource, setPhotoCropSource] = useState<File | string | null>(null);
   /** Mesma ideia do recorte da foto, para o logo da clínica. */
@@ -333,6 +356,7 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
     setDocTitle('');
     setDocPhotoUrl('');
     setDocEmail('');
+    setDocFuncao('profissional');
     setPhotoCropSource(null);
   };
 
@@ -348,45 +372,68 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
     setDocTitle(doc.title || doc.specialty || '');
     setDocPhotoUrl(doc.photoUrl || '');
     setDocEmail(doc.email || '');
+    setDocFuncao(funcaoDaPessoa(doc));
     setPhotoCropSource(null);
     setShowDoctorForm(true);
   };
 
-  /** A equipe com o formulário da profissional aplicado (adicionar ou editar). */
-  const equipeComOFormulario = (equipe: Professional[]): Professional[] => {
-    if (!docName.trim()) return equipe;
-    if (editingDocId) {
-      return equipe.map((d) =>
-        d.id === editingDocId
-          ? {
-              ...d,
-              name: docName.trim(),
-              registryNumber: docRegistry.trim(),
-              title: docTitle.trim(),
-              specialty: docTitle.trim(),
-              photoUrl: docPhotoUrl.trim() || d.photoUrl || undefined,
-              email: docEmail.trim() || undefined,
-            }
-          : d
-      );
-    }
-    return [
-      ...equipe,
-      {
-        id: `doc-${Date.now()}`,
-        name: docName.trim(),
-        registryNumber: docRegistry.trim(),
-        title: docTitle.trim(),
-        specialty: docTitle.trim(),
-        photoUrl: docPhotoUrl.trim() || undefined,
-        email: docEmail.trim() || undefined,
-      },
-    ];
+  const funcaoDaPessoa = (pessoa: Professional | PessoaDeApoio): Papel =>
+    (pessoa.uid && funcoesDosLogins?.[pessoa.uid]) || funcaoNoPerfil(pessoa);
+
+  /** O perfil com o formulário da pessoa aplicado (adicionar ou editar). */
+  const comOFormulario = (perfil: ClinicProfile): ClinicProfile => {
+    if (!docName.trim()) return perfil;
+    const atual = editingDocId ? equipeInteira(perfil).find((p) => p.id === editingDocId) : undefined;
+    const pessoa: Professional = {
+      ...(atual || {}),
+      id: atual?.id || `doc-${Date.now()}`,
+      name: docName.trim(),
+      registryNumber: docRegistry.trim(),
+      title: docTitle.trim(),
+      specialty: docTitle.trim(),
+      photoUrl: docPhotoUrl.trim() || atual?.photoUrl || undefined,
+      email: docEmail.trim() || undefined,
+    };
+    const trocar = <P extends Professional>(lista: P[] | undefined): P[] =>
+      (lista || []).map((p) => (p.id === pessoa.id ? { ...p, ...pessoa } : p));
+    const comEla: ClinicProfile = atual
+      ? { ...perfil, professionals: trocar(perfil.professionals), equipeDeApoio: trocar(perfil.equipeDeApoio) }
+      : { ...perfil, professionals: [...perfil.professionals, pessoa] };
+    // Com login, a função muda pelo seletor da lista, que passa pelo servidor.
+    return !ehZulia || atual?.uid ? comEla : comFuncao(comEla, pessoa.id, docFuncao);
+  };
+
+  /** O perfil pronto para gravar: os textos padrão voltam a ser vazio e a primeira da lista assina. */
+  const paraGravar = (perfil: ClinicProfile): ClinicProfile => {
+    const primeiraDaLista = perfil.professionals[0];
+    return {
+      ...semTextosPadrao(perfil),
+      professionalName: primeiraDaLista?.name || perfil.professionalName,
+      professionalTitle: primeiraDaLista?.title || perfil.professionalTitle,
+      registryNumber: primeiraDaLista?.registryNumber || perfil.registryNumber,
+    };
+  };
+
+  /**
+   * Uma mudança na equipe que o servidor acabou de fazer (login, função). Vai para o perfil na
+   * hora: se esperasse o "Salvar", descartar deixaria a lista dizendo uma coisa e o login outra. As
+   * outras edições da tela continuam por salvar. Quem ainda não foi salva espera o "Salvar".
+   */
+  const gravarNaEquipe = async (id: string, mudar: (perfil: ClinicProfile) => ClinicProfile) => {
+    setFormData(mudar);
+    if (!equipeInteira(base).some((p) => p.id === id)) return;
+    const novaBase = mudar(base);
+    const salvo = await onSave(paraGravar(novaBase));
+    if (salvo === null) return;
+    const salva = paraFormulario(salvo || novaBase);
+    setBase(salva);
+    // Sem outra edição em andamento, a tela fica igual ao que foi gravado — e não "por salvar".
+    setFormData((atual) => (iguais(atual, novaBase) ? salva : atual));
   };
 
   const handleSaveDoctor = () => {
     if (!docName.trim()) return;
-    setFormData((prev) => ({ ...prev, professionals: equipeComOFormulario(prev.professionals) }));
+    setFormData(comOFormulario);
     limparFormularioDaProfissional();
     setShowDoctorForm(false);
   };
@@ -399,8 +446,8 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
   };
 
   const handleDeleteDoctor = async (id: string) => {
-    const target = formData.professionals.find((d) => d.id === id);
-    if (formData.professionals.length <= 1) {
+    const target = equipeInteira(formData).find((d) => d.id === id);
+    if (formData.professionals.length <= 1 && formData.professionals[0]?.id === id) {
       avisarErro('A clínica deve ter ao menos uma profissional cadastrada.');
       return;
     }
@@ -427,9 +474,15 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
         setEquipeOcupadaId(null);
       }
     }
-    setFormData((prev) => ({ ...prev, professionals: prev.professionals.filter((d) => d.id !== id) }));
+    const semEla = (perfil: ClinicProfile): ClinicProfile => ({
+      ...perfil,
+      professionals: perfil.professionals.filter((d) => d.id !== id),
+      ...(perfil.equipeDeApoio ? { equipeDeApoio: perfil.equipeDeApoio.filter((d) => d.id !== id) } : {}),
+    });
     setDeletingDocId(null);
     setErrorMessage(null);
+    if (ehZulia && target?.uid) await gravarNaEquipe(id, semEla);
+    else setFormData(semEla);
   };
 
   const handleCreateLogin = async (doc: Professional) => {
@@ -442,12 +495,17 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
       // Na Zulia o login nasce no servidor, já com a clínica e o papel; o convite (definir a
       // senha) sai do mesmo jeito.
       const uid = ehZulia
-        ? await criarLoginNaClinica(doc.email, doc.isAdmin ? 'admin' : 'profissional')
+        ? await criarLoginNaClinica(doc.email, funcaoDaPessoa(doc))
         : await createProfessionalLogin(doc.email);
-      setFormData((prev) => ({
-        ...prev,
-        professionals: prev.professionals.map((d) => (d.id === doc.id ? { ...d, uid } : d)),
-      }));
+      const comLogin = (perfil: ClinicProfile): ClinicProfile => ({
+        ...perfil,
+        professionals: perfil.professionals.map((d) => (d.id === doc.id ? { ...d, uid } : d)),
+        ...(perfil.equipeDeApoio
+          ? { equipeDeApoio: perfil.equipeDeApoio.map((d) => (d.id === doc.id ? { ...d, uid } : d)) }
+          : {}),
+      });
+      if (ehZulia) await gravarNaEquipe(doc.id, comLogin);
+      else setFormData(comLogin);
     } catch (err: any) {
       const msg = ehZulia
         ? mensagemDoErroDaEquipe(err)
@@ -460,29 +518,64 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
     }
   };
 
-  const handleToggleAdmin = async (doc: Professional) => {
-    if (!ehZulia && doc.isAdmin && adminCount <= 1) {
+  /** Só no legado: lá a marca de admin é um campo do perfil, e vale quando ele é salvo. */
+  const handleToggleAdmin = (doc: Professional) => {
+    if (doc.isAdmin && adminCount <= 1) {
       avisarErro('A clínica deve ter ao menos uma profissional admin.');
       return;
     }
-    if (ehZulia && doc.uid) {
-      // Na Zulia o papel é a claim do login, gravada pelo servidor na hora — o "Salvar" do
-      // formulário só guarda o selo que a tela mostra.
-      setEquipeOcupadaId(doc.id);
+    setFormData((prev) => ({
+      ...prev,
+      professionals: prev.professionals.map((d) => (d.id === doc.id ? { ...d, isAdmin: !d.isAdmin } : d)),
+    }));
+  };
+
+  /** As funções que esta clínica já pode dar: as duas novas dependem do banco preparado. */
+  const funcoesOferecidas = PAPEIS.filter((p) => baseComFuncoes() || p === 'admin' || p === 'profissional').map((p) => ({
+    valor: p,
+    rotulo: FUNCOES[p].rotulo,
+    detalhe: FUNCOES[p].descricao,
+  }));
+
+  /** Na Zulia: a função é a claim do login, gravada pelo servidor na hora. */
+  const mudarFuncao = async (pessoa: Professional, funcao: Papel) => {
+    if (pessoa.uid) {
+      setEquipeOcupadaId(pessoa.id);
       try {
-        await mudarPapelNaClinica(doc.uid, doc.isAdmin ? 'profissional' : 'admin');
+        await mudarPapelNaClinica(pessoa.uid, funcao);
+        await gravarNaEquipe(pessoa.id, (perfil) => comFuncao(perfil, pessoa.id, funcao));
       } catch (err) {
         avisarErro(mensagemDoErroDaEquipe(err));
         return;
       } finally {
         setEquipeOcupadaId(null);
       }
-      if (doc.uid === currentUserUid) onPapelDoLoginMudou?.();
+      if (pessoa.uid === currentUserUid) onPapelDoLoginMudou?.();
+      return;
     }
-    setFormData((prev) => ({
-      ...prev,
-      professionals: prev.professionals.map((d) => (d.id === doc.id ? { ...d, isAdmin: !d.isAdmin } : d)),
-    }));
+    setFormData((prev) => comFuncao(prev, pessoa.id, funcao));
+  };
+
+  const pedirMudancaDeFuncao = (pessoa: Professional, funcao: Papel) => {
+    const atual = funcaoDaPessoa(pessoa);
+    if (funcao === atual) return;
+    const saiDaAgenda = (funcao === 'recepcao' || funcao === 'financeiro') && formData.professionals.some((p) => p.id === pessoa.id);
+    if (saiDaAgenda && formData.professionals.length <= 1) {
+      avisarErro('A clínica precisa de ao menos uma profissional que atende. Cadastre outra antes de mudar esta função.');
+      return;
+    }
+    if (!pessoa.uid) {
+      void mudarFuncao(pessoa, funcao);
+      return;
+    }
+    setConfirmacao({
+      titulo: `Mudar para ${FUNCOES[funcao].rotulo}?`,
+      mensagem: `${pessoa.name}: ${FUNCOES[funcao].descricao}${
+        saiDaAgenda ? ' Sai da lista de quem atende e das colunas da agenda; os atendimentos já registrados continuam.' : ''
+      } Vale na hora.`,
+      textoConfirmar: 'Mudar a função',
+      onConfirmar: () => mudarFuncao(pessoa, funcao),
+    });
   };
 
   const salvar = async () => {
@@ -492,15 +585,7 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
       return;
     }
     // O formulário da profissional aberto entra junto: "salvar" é salvar tudo o que está na tela.
-    const equipe = equipeComOFormulario(formData.professionals);
-    const primaryDoc = equipe[0];
-    const finalData: ClinicProfile = {
-      ...semTextosPadrao(formData),
-      professionals: equipe,
-      professionalName: primaryDoc?.name || formData.professionalName,
-      professionalTitle: primaryDoc?.title || formData.professionalTitle,
-      registryNumber: primaryDoc?.registryNumber || formData.registryNumber,
-    };
+    const finalData = paraGravar(comOFormulario(formData));
     setSalvando(true);
     try {
       const salvo = await onSave(finalData);
@@ -539,7 +624,12 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
 
   if (!isOpen) return null;
 
-  const info = SECOES[secaoNaTela];
+  const info =
+    secaoNaTela === 'agenda' && !podeAjustar
+      ? { ...SECOES.agenda, rotulo: 'Google Agenda', descricao: 'Os seus horários no Google Agenda' }
+      : SECOES[secaoNaTela];
+  /** Recepção e financeiro não atendem: sem foto, registro nem título. */
+  const deApoioNoFormulario = docFuncao === 'recepcao' || docFuncao === 'financeiro';
   const temLogo = !!resolveClinicLogoUrl(formData.logoUrl);
 
   return (
@@ -554,7 +644,7 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
           Voltar
         </button>
         <h1 className="font-serif-luxury text-[34px] lg:text-[42px] font-semibold leading-[1.1] text-ink">Ajustes</h1>
-        <p className="text-[14px] text-ink-soft mt-1">A clínica, a equipe, os documentos e o app — tudo num lugar.</p>
+        <p className="text-[14px] text-ink-soft mt-1">{podeAjustar ? 'A clínica, a equipe, os documentos e o app — tudo num lugar.' : 'O seu acesso neste aparelho. Os ajustes da clínica ficam com a administradora.'}</p>
       </header>
 
       <div className="lg:grid lg:grid-cols-[272px_minmax(0,1fr)] lg:gap-10">
@@ -565,7 +655,10 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
               <p className="px-1 mb-1.5 text-[12px] font-semibold uppercase tracking-wider text-muted">{grupo.titulo}</p>
               <ul className="rounded-2xl bg-card border border-line overflow-hidden divide-y divide-line-soft">
                 {grupo.secoes.map((id) => {
-                  const s = SECOES[id];
+                  const s =
+                    id === 'agenda' && !podeAjustar
+                      ? { ...SECOES.agenda, rotulo: 'Google Agenda', descricao: 'Os seus horários no Google Agenda' }
+                      : SECOES[id];
                   const ativa = id === secaoNaTela;
                   return (
                     <li key={id}>
@@ -817,12 +910,18 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
             <div className="space-y-4 max-w-3xl">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="text-[14px] text-ink-soft max-w-md">
-                  Quem atende na clínica. Cada profissional pode ganhar um login para entrar no painel; quem é{' '}
-                  <strong>admin</strong> cuida também da equipe, do plano e dos dados.
+                  {ehZulia ? (
+                    'Quem trabalha na clínica. Cada pessoa pode ganhar um login, e a função diz o que ela vê e pode mudar.'
+                  ) : (
+                    <>
+                      Quem atende na clínica. Cada profissional pode ganhar um login para entrar no painel; quem é{' '}
+                      <strong>admin</strong> cuida também da equipe, do plano e dos dados.
+                    </>
+                  )}
                 </p>
                 {!showDoctorForm && (
                   <BotaoPilula tom="preto" icone={Plus} onClick={handleStartAddDoctor}>
-                    Adicionar profissional
+                    {ehZulia ? 'Adicionar pessoa' : 'Adicionar profissional'}
                   </BotaoPilula>
                 )}
               </div>
@@ -830,7 +929,7 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
               {showDoctorForm && (
                 <div className="rounded-2xl bg-card border-2 border-ink p-4 sm:p-5 space-y-4">
                   <div className="flex items-center justify-between">
-                    <p className="text-[16px] font-semibold text-ink">{editingDocId ? 'Editar profissional' : 'Nova profissional'}</p>
+                    <p className="text-[16px] font-semibold text-ink">{ehZulia ? (editingDocId ? 'Editar pessoa' : 'Nova pessoa da equipe') : editingDocId ? 'Editar profissional' : 'Nova profissional'}</p>
                     <button
                       type="button"
                       onClick={() => {
@@ -844,7 +943,17 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
                     </button>
                   </div>
 
-                  <div className="flex items-center gap-3">
+                  {ehZulia && !equipeInteira(formData).find((p) => p.id === editingDocId)?.uid && (
+                    <ListaSuspensa
+                      rotulo="Função"
+                      valor={docFuncao}
+                      onMudar={(v) => setDocFuncao(v as Papel)}
+                      opcoes={funcoesOferecidas}
+                      buscavel={false}
+                    />
+                  )}
+
+                  {!deApoioNoFormulario && <div className="flex items-center gap-3">
                     <div className="w-16 h-16 rounded-full bg-line-soft overflow-hidden shrink-0 flex items-center justify-center">
                       {docPhotoUrl ? (
                         <img src={docPhotoUrl} alt="Prévia da foto" className="w-full h-full object-cover" />
@@ -869,26 +978,39 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
                         </>
                       )}
                     </div>
-                  </div>
-                  <p className="text-[12.5px] text-muted -mt-2">A foto sai na capa do catálogo em PDF.</p>
+                  </div>}
+                  {!deApoioNoFormulario && (
+                    <p className="text-[12.5px] text-muted -mt-2">A foto sai na capa do catálogo em PDF.</p>
+                  )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <Texto rotulo="Nome" obrigatorio valor={docName} onMudar={setDocName} placeholder="Ex.: Dra. Ana Souza" />
-                    <Texto rotulo="Registro profissional" valor={docRegistry} onMudar={setDocRegistry} placeholder="CRBM, CRM, COREN..." />
                     <Texto
-                      rotulo="Título / especialidade"
-                      valor={docTitle}
-                      onMudar={setDocTitle}
-                      placeholder="Ex.: Biomédica esteta"
-                      className="sm:col-span-2"
+                      rotulo="Nome"
+                      obrigatorio
+                      valor={docName}
+                      onMudar={setDocName}
+                      placeholder={deApoioNoFormulario ? 'Ex.: Ana Souza' : 'Ex.: Dra. Ana Souza'}
+                      className={deApoioNoFormulario ? 'sm:col-span-2' : undefined}
                     />
+                    {!deApoioNoFormulario && (
+                      <>
+                        <Texto rotulo="Registro profissional" valor={docRegistry} onMudar={setDocRegistry} placeholder="CRBM, CRM, COREN..." />
+                        <Texto
+                          rotulo="Título / especialidade"
+                          valor={docTitle}
+                          onMudar={setDocTitle}
+                          placeholder="Ex.: Biomédica esteta"
+                          className="sm:col-span-2"
+                        />
+                      </>
+                    )}
                     <Texto
                       rotulo="E-mail de login"
                       tipo="email"
                       valor={docEmail}
                       onMudar={setDocEmail}
-                      placeholder={ehZulia ? 'profissional@suaclinica.com' : 'profissional@lavieclinique.com'}
-                      ajuda="Usado para criar o acesso dela ao painel."
+                      placeholder={ehZulia ? 'nome@suaclinica.com' : 'profissional@lavieclinique.com'}
+                      ajuda={ehZulia ? 'Usado para criar o acesso ao painel.' : 'Usado para criar o acesso dela ao painel.'}
                       className="sm:col-span-2"
                     />
                   </div>
@@ -910,9 +1032,16 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
                 </div>
               )}
 
+              {[
+                { titulo: 'Quem atende', pessoas: formData.professionals as (Professional | PessoaDeApoio)[] },
+                { titulo: 'Recepção e financeiro', pessoas: formData.equipeDeApoio || [] },
+              ].map((grupo, _i, gruposDaEquipe) => grupo.pessoas.length > 0 && (
+              <div key={grupo.titulo} className="space-y-2">
+                {gruposDaEquipe[1].pessoas.length > 0 && <RotuloTinta>{grupo.titulo}</RotuloTinta>}
               <ul className="space-y-2">
-                {formData.professionals.map((doc, idx) => {
+                {grupo.pessoas.map((doc, idx) => {
                   const ocupado = equipeOcupadaId === doc.id;
+                  const funcao = funcaoDaPessoa(doc);
                   return (
                     <li key={doc.id || idx} className="rounded-2xl bg-card border border-line p-3.5 sm:p-4">
                       <div className="flex items-start gap-3">
@@ -935,9 +1064,14 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
                             {doc.registryNumber && (
                               <span className="px-2 py-0.5 rounded-full text-[11.5px] font-semibold bg-line-soft text-ink">{doc.registryNumber}</span>
                             )}
-                            {doc.isAdmin && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-semibold bg-ink text-brand-light">
-                                <ShieldCheck className="w-3 h-3" /> Admin
+                            {(ehZulia || doc.isAdmin) && (
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-semibold ${
+                                  funcao === 'admin' ? 'bg-ink text-brand-light' : 'bg-brand-bg text-brand-deep'
+                                }`}
+                              >
+                                {funcao === 'admin' && <ShieldCheck className="w-3 h-3" />}
+                                {ehZulia ? FUNCOES[funcao].rotulo : 'Admin'}
                               </span>
                             )}
                             {doc.uid ? (
@@ -954,7 +1088,7 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
                       {deletingDocId === doc.id ? (
                         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-danger-bg px-3 py-2">
                           <span className="text-[13px] font-semibold text-danger flex-1 min-w-[160px]">
-                            {ehZulia && doc.uid ? 'Excluir e desativar o login dela?' : 'Excluir esta profissional?'}
+                            {ehZulia && doc.uid ? 'Excluir e desativar o login?' : ehZulia ? 'Excluir esta pessoa?' : 'Excluir esta profissional?'}
                           </span>
                           <BotaoDaLinha icone={Trash2} tom="perigo" onClick={() => void handleDeleteDoctor(doc.id)} carregando={ocupado} disabled={ocupado}>
                             Excluir
@@ -964,7 +1098,19 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
                           </BotaoDaLinha>
                         </div>
                       ) : (
-                        <div className="mt-3 flex flex-wrap gap-1.5 sm:pl-14">
+                        <div className="mt-3 flex flex-wrap items-center gap-1.5 sm:pl-14">
+                          {ehZulia && isAdminUser && (
+                            <ListaSuspensa
+                              className="w-full max-w-md mb-1.5"
+                              rotulo="Função"
+                              tituloDaJanela={`Função de ${doc.name}`}
+                              valor={funcao}
+                              onMudar={(v) => pedirMudancaDeFuncao(doc, v as Papel)}
+                              opcoes={funcoesOferecidas}
+                              buscavel={false}
+                              disabled={ocupado}
+                            />
+                          )}
                           <BotaoDaLinha icone={Edit3} onClick={() => handleStartEditDoctor(doc)}>
                             Editar
                           </BotaoDaLinha>
@@ -978,10 +1124,10 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
                               Criar login
                             </BotaoDaLinha>
                           )}
-                          {isAdminUser && doc.uid && (
+                          {!ehZulia && isAdminUser && doc.uid && (
                             <BotaoDaLinha
                               icone={doc.isAdmin ? Shield : ShieldCheck}
-                              onClick={() => void handleToggleAdmin(doc)}
+                              onClick={() => handleToggleAdmin(doc)}
                               carregando={ocupado}
                               disabled={ocupado}
                             >
@@ -999,12 +1145,18 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
                   );
                 })}
               </ul>
+              </div>
+              ))}
               <p className="text-[13px] text-ink-soft">
-                Criar login manda à profissional um e-mail para ela definir a senha. No cadastro de cada procedimento, você
-                escolhe quem o realiza.
+                {ehZulia
+                  ? 'Criar login manda um e-mail para a pessoa definir a senha. No cadastro de cada procedimento, você escolhe quem o realiza.'
+                  : 'Criar login manda à profissional um e-mail para ela definir a senha. No cadastro de cada procedimento, você escolhe quem o realiza.'}
               </p>
             </div>
           )}
+
+          {/* HISTÓRICO */}
+          {secaoNaTela === 'historico' && <SecaoHistorico onAbrirPaciente={onAbrirPaciente} />}
 
           {/* DOCUMENTOS */}
           {secaoNaTela === 'documentos' && (
@@ -1039,8 +1191,12 @@ export const ClinicSettingsModal: React.FC<ClinicSettingsModalProps> = ({
           {/* AGENDA */}
           {secaoNaTela === 'agenda' && (
             <div className="space-y-8 max-w-3xl">
-              <SecaoAgendaDaClinica formData={formData} onChange={handleChange} onIrParaMensagens={() => abrirSecao('mensagens')} />
-              <GoogleAgendaConexoes profissionais={clinic.professionals || []} />
+              {podeAjustar && (
+                <SecaoAgendaDaClinica formData={formData} onChange={handleChange} onIrParaMensagens={() => abrirSecao('mensagens')} />
+              )}
+              <GoogleAgendaConexoes
+                profissionais={(clinic.professionals || []).filter((p) => podeAjustar || p.uid === currentUserUid)}
+              />
             </div>
           )}
 

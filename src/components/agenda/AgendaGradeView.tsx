@@ -49,7 +49,8 @@ interface AgendaGradeViewProps {
   rotulosDePlano: Map<string, string>;
   hoje: DataISO;
   onAbrirAtendimento: (a: Attendance) => void;
-  onNovoEm: (data: DataISO, hora: string) => void;
+  /** Ausente para quem só vê a agenda: o horário vazio não abre nada. */
+  onNovoEm?: (data: DataISO, hora: string) => void;
   onSoltarEm: (a: Attendance, data: DataISO, hora: string) => void;
   /** O que está sendo arrastado agora. */
   arrastando: Attendance | null;
@@ -310,8 +311,9 @@ export const AgendaGradeView: React.FC<AgendaGradeViewProps> = ({
                   ref={(el) => {
                     colunasRef.current[dia] = el;
                   }}
-                  className="relative flex-1 min-w-0 border-l border-[rgba(26,26,28,.06)] cursor-copy"
+                  className={`relative flex-1 min-w-0 border-l border-[rgba(26,26,28,.06)] ${onNovoEm ? 'cursor-copy' : ''}`}
                   onClick={(e) => {
+                    if (!onNovoEm) return;
                     const hora = horaNoPonto(dia, e.clientY);
                     if (hora) onNovoEm(dia, hora);
                   }}
@@ -381,7 +383,7 @@ export const AgendaGradeView: React.FC<AgendaGradeViewProps> = ({
                         professionals={professionals}
                         rotuloDoPlano={rotulosDePlano.get(a.id)}
                         alturaPx={altura}
-                        arrastavel={a.status === 'agendado'}
+                        arrastavel={!!onNovoEm && a.status === 'agendado'}
                         onArrastarInicio={onArrastarInicio}
                         onArrastarFim={onArrastarFim}
                         onAbrir={onAbrirAtendimento}

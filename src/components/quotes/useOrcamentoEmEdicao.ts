@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { posso } from '../../lib/estadoDaClinica';
 import {
   AreaDoProcedimento,
   ClinicProfile,
@@ -320,7 +321,13 @@ export const useOrcamentoEmEdicao = ({
     let cancelado = false;
     getCustoDoOrcamento(base.id)
       .then((gravado) => {
-        if (cancelado || !gravado) return;
+        if (cancelado) return;
+        // Sem custo gravado (quem montou não vê custos), a melhor conta é a do consumo padrão. O
+        // valor do item não muda por isso: só muda quando alguém mexe nas linhas.
+        if (!gravado) {
+          setCustoFixo(new Set());
+          return;
+        }
         const linhas: Record<string, LinhaDeMaterial[]> = {};
         gravado.itens.forEach((i) => {
           linhas[i.quoteItemId] = i.materiais;
@@ -671,7 +678,8 @@ export const useOrcamentoEmEdicao = ({
       clinica: montarSnapshotClinica(clinic),
       total: totais.total,
     };
-    const temCusto = itens.some((i) => (custos[i.id] || []).length > 0);
+    // Quem não vê custos monta o orçamento sem gravar o custo dele.
+    const temCusto = posso('custos') && itens.some((i) => (custos[i.id] || []).length > 0);
     return {
       draft,
       custo: temCusto || custoGravadoExistia ? { itens, linhas: custos } : undefined,

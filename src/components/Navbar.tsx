@@ -15,6 +15,7 @@ import {
 import { ClinicProfile, AppView } from '../types';
 import { clinicMonogram } from './ClinicLogo';
 import { ehAbaDasFichas } from '../utils/abasDasFichas';
+import { posso, possoAbrir } from '../lib/estadoDaClinica';
 
 interface NavbarProps {
   currentView: AppView;
@@ -151,7 +152,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     scrollToTop();
   };
 
-  const itens: ItemDoTrilho[] = [
+  const todos: (ItemDoTrilho & { aparece?: boolean })[] = [
     // O dia começa aqui: o que vem agora, o que ficou represado, como está o mês.
     { id: 'hoje', rotulo: 'Hoje', titulo: 'Hoje', icone: Home, ativo: currentView === 'hoje', onClick: ir('hoje') },
     {
@@ -180,6 +181,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       titulo: 'Fichas — anamneses e relatórios',
       icone: ClipboardList,
       ativo: ehAbaDasFichas(currentView),
+      aparece: possoAbrir('anamnesis'),
       onClick: () => {
         onAbrirFichas();
         scrollToTop();
@@ -200,13 +202,15 @@ export const Navbar: React.FC<NavbarProps> = ({
       titulo: 'Estoque',
       icone: Package,
       ativo: currentView === 'estoque',
+      aparece: possoAbrir('estoque'),
       onClick: ir('estoque'),
     },
-    // Para todas, e abre nos orçamentos — a aba de todo dia. A administradora tem também o painel.
+    // Para toda a equipe, e abre nos orçamentos — a aba de todo dia. O painel e as simulações
+    // aparecem para as funções que os alcançam.
     {
       id: 'financeiro',
-      rotulo: 'Financeiro',
-      titulo: 'Financeiro — orçamentos, painel e simulação de custo',
+      rotulo: posso('custos') ? 'Financeiro' : 'Orçamentos',
+      titulo: posso('custos') ? 'Financeiro — orçamentos, painel e simulação de custo' : 'Orçamentos e recibos',
       icone: Wallet,
       ativo: currentView === 'financeiro' || currentView === 'quotes',
       onClick: ir('quotes'),
@@ -220,6 +224,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       onClick: onOpenExport,
     },
   ];
+  const itens = todos.filter((item) => item.aparece !== false);
 
   return (
     /* Altura da tela **visível** (`dvh`, com `vh` de reserva) e só a lista de seções rola por

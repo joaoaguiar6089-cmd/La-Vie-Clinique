@@ -24,7 +24,8 @@ import {
 import { hojeISO } from '../../utils/attendances';
 import { dataPorExtenso, saudacaoDaHora } from '../../utils/indicadores';
 import { BotaoRedondo, GatilhoDeBusca, MenuDeAcoes } from '../common/Tinta';
-import { AcaoDeCriacao } from '../BottomNav';
+import { possoAbrir, possoCriar } from '../../lib/estadoDaClinica';
+import type { AcaoDeCriacao } from '../../utils/telasDaFuncao';
 import { AgendaDoMes } from './AgendaDoMes';
 import { LinhaDoTempoDaClinica } from './LinhaDoTempoDaClinica';
 import { AlvoDoPasso } from '../linhaDoTempo/PainelDoEvento';
@@ -144,14 +145,19 @@ export const HojeView: React.FC<HojeViewProps> = ({
     .trim()
     .split(/\s+/)[0];
 
-  const acoesDeCriar = [
-    { rotulo: 'Novo agendamento', icone: CalendarPlus, onClick: () => onCriar('agendamento') },
-    { rotulo: 'Nova paciente', icone: UserPlus, onClick: () => onCriar('paciente') },
-    { rotulo: 'Novo orçamento', icone: FilePlus2, onClick: () => onCriar('orcamento') },
-    { rotulo: 'Nova ficha de anamnese', icone: ClipboardList, onClick: () => onCriar('anamnese') },
-    { rotulo: 'Agendar avaliação', icone: ClipboardCheck, onClick: () => onCriar('avaliacao') },
-    { rotulo: 'Novo relatório', icone: NotebookPen, onClick: () => onCriar('relatorio') },
+  const oQueSeCria: { acao: AcaoDeCriacao; rotulo: string; icone: React.ElementType }[] = [
+    { acao: 'agendamento', rotulo: 'Novo agendamento', icone: CalendarPlus },
+    { acao: 'paciente', rotulo: 'Nova paciente', icone: UserPlus },
+    { acao: 'orcamento', rotulo: 'Novo orçamento', icone: FilePlus2 },
+    { acao: 'anamnese', rotulo: 'Nova ficha de anamnese', icone: ClipboardList },
+    { acao: 'avaliacao', rotulo: 'Agendar avaliação', icone: ClipboardCheck },
+    { acao: 'relatorio', rotulo: 'Novo relatório', icone: NotebookPen },
   ];
+  const acoesDeCriar = oQueSeCria
+    .filter(({ acao }) => possoCriar(acao))
+    .map(({ acao, ...resto }) => ({ ...resto, onClick: () => onCriar(acao) }));
+  /** Os atalhos que a função deste login alcança. A Avaliação agenda; os outros abrem uma tela. */
+  const sequencia = SEQUENCIA.filter(({ view, criar }) => (criar ? possoCriar(criar) : !view || possoAbrir(view)));
 
   return (
     <div className="relative min-h-dvh">
@@ -208,7 +214,7 @@ export const HojeView: React.FC<HojeViewProps> = ({
             <span className="hidden sm:inline-flex">
               <MenuDeAcoes
                 acoes={acoesDeCriar}
-                rotulo="Criar agendamento, avaliação, paciente, orçamento, anamnese ou relatório"
+                rotulo="Criar"
                 titulo="Criar"
                 gatilho={{ texto: 'Criar', icone: Plus }}
               />
@@ -230,8 +236,11 @@ export const HojeView: React.FC<HojeViewProps> = ({
           <h2 id="hoje-atalhos" className="sr-only">
             Atalhos, na ordem do atendimento
           </h2>
-          <ol className="grid grid-cols-4 gap-2 sm:gap-3 lg:gap-4">
-            {SEQUENCIA.map(({ chave, view, criar, titulo, sub, icone: Icone }, i) => (
+          <ol
+            className="grid gap-2 sm:gap-3 lg:gap-4"
+            style={{ gridTemplateColumns: `repeat(${sequencia.length}, minmax(0, 1fr))` }}
+          >
+            {sequencia.map(({ chave, view, criar, titulo, sub, icone: Icone }, i) => (
               <li key={chave} className="relative min-w-0">
                 <button
                   type="button"
@@ -253,7 +262,7 @@ export const HojeView: React.FC<HojeViewProps> = ({
                   />
                 </button>
                 {/* Seta indicando o próximo passo da sequência. */}
-                {i < SEQUENCIA.length - 1 && (
+                {i < sequencia.length - 1 && (
                   <span
                     aria-hidden
                     className="flex absolute top-[34px] sm:top-[36px] lg:top-1/2 -translate-y-1/2 -right-[14px] sm:-right-[18px] lg:-right-[20px] z-10 w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#FFFCF6] border border-white text-brand-deep items-center justify-center shadow-[0_2px_6px_rgba(110,73,36,.25)] pointer-events-none"

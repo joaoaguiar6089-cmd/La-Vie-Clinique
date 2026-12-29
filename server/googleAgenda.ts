@@ -6,6 +6,7 @@ import { MARCA_DA_PLATAFORMA } from '../src/utils/marca';
 import { ENDERECO_DO_SITE } from '../src/utils/publicLinks';
 import { caminhoDaColecao } from './clinicas';
 import { bancoAdmin } from './firebaseAdmin';
+import { podeFazer } from '../src/utils/funcoes';
 import { loginDoPedido, type LoginDoPainel } from './login';
 
 /**
@@ -145,6 +146,10 @@ const criarConferencias = (opcoes: OpcoesDaAgenda) => {
   const exigirLogin = async (req: Request, res: Response): Promise<LoginDoPainel | null> => {
     try {
       const login = await verificar(req);
+      if (login && zulia && login.clinicaId && !podeFazer(login.papel, 'agenda')) {
+        res.status(403).json({ erro: 'sem-permissao' });
+        return null;
+      }
       if (login && (!zulia || login.clinicaId)) return login;
     } catch (e) {
       console.warn('[google-agenda] não foi possível conferir o login:', e);

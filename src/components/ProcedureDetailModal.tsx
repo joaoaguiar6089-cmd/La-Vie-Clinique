@@ -24,6 +24,7 @@ import { getProcedureDoctors } from '../utils/doctorHelpers';
 import { enquadramentoDaFoto } from '../utils/enquadramentoDaFoto';
 import { FotoEnquadrada } from './FotoEnquadrada';
 import { ehAvaliacao } from '../utils/procedimentoAvaliacao';
+import { posso } from '../lib/estadoDaClinica';
 
 interface ProcedureDetailModalProps {
   procedure: Procedure | null;
@@ -101,15 +102,17 @@ export const ProcedureDetailModal: React.FC<ProcedureDetailModalProps> = ({
                 >
                   <Share2 className="w-[18px] h-[18px]" />
                 </button>
-                <button
-                  onClick={() => {
-                    onClose();
-                    onEdit(procedureBruto!);
-                  }}
-                  className="w-11 h-11 rounded-full bg-[rgba(26,26,26,.6)] text-white flex items-center justify-center active:scale-95 transition-all"
-                >
-                  <Edit3 className="w-[18px] h-[18px]" />
-                </button>
+                {posso('catalogo') && (
+                  <button
+                    onClick={() => {
+                      onClose();
+                      onEdit(procedureBruto!);
+                    }}
+                    className="w-11 h-11 rounded-full bg-[rgba(26,26,26,.6)] text-white flex items-center justify-center active:scale-95 transition-all"
+                  >
+                    <Edit3 className="w-[18px] h-[18px]" />
+                  </button>
+                )}
               </div>
             </div>
             <div className="absolute inset-x-0 bottom-3 flex items-center justify-between px-4">
@@ -478,7 +481,7 @@ export const ProcedureDetailModal: React.FC<ProcedureDetailModalProps> = ({
                     <Share2 className="w-4 h-4 text-brand" />
                     Enviar card
                   </button>
-                  <button
+                  {posso('catalogo') && <button
                     onClick={() => {
                       onClose();
                       onEdit(procedureBruto!);
@@ -487,7 +490,7 @@ export const ProcedureDetailModal: React.FC<ProcedureDetailModalProps> = ({
                   >
                     <Edit3 className="w-4 h-4" />
                     Editar
-                  </button>
+                  </button>}
                 </div>
               </div>
             </div>

@@ -17,6 +17,7 @@ import { enquadramentoDaCapa } from '../utils/enquadramentoDaFoto';
 import { SkeletonCards } from './common/Skeleton';
 import { ehAvaliacao } from '../utils/procedimentoAvaliacao';
 import { FotoEnquadrada } from './FotoEnquadrada';
+import { posso } from '../lib/estadoDaClinica';
 
 interface ProcedureManagerProps {
   procedures: Procedure[];
@@ -59,6 +60,9 @@ export const ProcedureManager: React.FC<ProcedureManagerProps> = ({
   onOpenAnamnesis,
   onCreateAnamnesisTemplate,
 }) => {
+  /** O catálogo é de quem atende; as outras funções consultam preço e enviam o cartão. */
+  const podeEditar = posso('catalogo');
+  const veAnamnese = posso('saude');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('Todos');
   const [menuFor, setMenuFor] = useState<string | null>(null);
@@ -125,7 +129,7 @@ export const ProcedureManager: React.FC<ProcedureManagerProps> = ({
   // "Anamnese" de um procedimento que ainda não tem ficha-modelo.
   const menuActions = menuProcedure
     ? [
-        ...(!templatesCarregando && !templatesPorProcedimento.has(menuProcedure.id)
+        ...(podeEditar && !templatesCarregando && !templatesPorProcedimento.has(menuProcedure.id)
           ? [
               {
                 label: 'Criar ficha de anamnese',
@@ -141,15 +145,19 @@ export const ProcedureManager: React.FC<ProcedureManagerProps> = ({
           onClick: () => onShareSingle(menuProcedure),
           danger: false,
         },
-        {
-          label: menuProcedure.isFeatured ? 'Remover destaque' : 'Alternar destaque',
-          icon: Star,
-          onClick: () => onToggleFeatured(menuProcedure.id),
-          danger: false,
-        },
+        ...(podeEditar
+          ? [
+              {
+                label: menuProcedure.isFeatured ? 'Remover destaque' : 'Alternar destaque',
+                icon: Star,
+                onClick: () => onToggleFeatured(menuProcedure.id),
+                danger: false,
+              },
+            ]
+          : []),
         // A Avaliação é fixa: não se exclui, e uma cópia dela seria um segundo procedimento de
         // avaliação disputando o lugar do primeiro.
-        ...(ehAvaliacao(menuProcedure)
+        ...(!podeEditar || ehAvaliacao(menuProcedure)
           ? []
           : [
               {
@@ -194,14 +202,14 @@ export const ProcedureManager: React.FC<ProcedureManagerProps> = ({
           />
         </div>
 
-        <button
+        {podeEditar && <button
           onClick={onOpenNewProcedure}
           className="hidden sm:flex items-center gap-2 h-11 px-5 rounded-xl bg-brand text-white text-[15px] font-semibold hover:bg-brand-hover active:scale-97 transition-all shrink-0 ml-auto"
         >
           <Plus className="w-[18px] h-[18px]" />
           <span className="hidden lg:inline">Novo procedimento</span>
           <span className="lg:hidden">Novo</span>
-        </button>
+        </button>}
       </div>
 
       {/* Botões de filtro de categoria: visíveis em todos os aparelhos (mobile, tablet e desktop)
@@ -341,20 +349,24 @@ export const ProcedureManager: React.FC<ProcedureManagerProps> = ({
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-1.5 sm:gap-2 mt-auto">
+                  <div
+                    className={`grid gap-1.5 sm:gap-2 mt-auto ${
+                      ['grid-cols-1', 'grid-cols-2', 'grid-cols-3'][Number(podeEditar) + Number(veAnamnese)]
+                    }`}
+                  >
                     <button
                       onClick={() => onViewDetails(proc)}
                       className="h-10 rounded-lg border border-[rgba(26,26,26,.15)] text-ink-soft text-[12px] sm:text-[13px] font-semibold hover:border-brand hover:text-brand active:scale-97 transition-all"
                     >
                       Detalhes
                     </button>
-                    <button
+                    {podeEditar && <button
                       onClick={() => onEditProcedure(proc)}
                       className="h-10 rounded-lg border border-[rgba(26,26,26,.15)] text-ink-soft text-[12px] sm:text-[13px] font-semibold hover:border-brand hover:text-brand active:scale-97 transition-all"
                     >
                       Editar
-                    </button>
-                    <button
+                    </button>}
+                    {veAnamnese && <button
                       onClick={() => comFicha && onOpenAnamnesis(proc)}
                       disabled={!comFicha}
                       title={
@@ -369,7 +381,7 @@ export const ProcedureManager: React.FC<ProcedureManagerProps> = ({
                       }`}
                     >
                       Anamnese
-                    </button>
+                    </button>}
                   </div>
                 </div>
               </article>
@@ -448,7 +460,7 @@ export const ProcedureManager: React.FC<ProcedureManagerProps> = ({
 
       {/* Botão flutuante (celular): a barra fixa de largura total custava ~80px de altura em toda
           tela. "Exportar catálogo" saiu daqui — já existe no menu de navegação. */}
-      <button
+      {podeEditar && <button
         onClick={onOpenNewProcedure}
         className={`sm:hidden fixed right-5 bottom-[max(20px,env(safe-area-inset-bottom))] z-30 w-14 h-14 rounded-full bg-brand text-white flex items-center justify-center shadow-lg active:scale-95 transition-all duration-200 ${
           fabVisivel ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-5 pointer-events-none'
@@ -456,7 +468,7 @@ export const ProcedureManager: React.FC<ProcedureManagerProps> = ({
         aria-label="Novo procedimento"
       >
         <Plus className="w-6 h-6" />
-      </button>
+      </button>}
     </div>
   );
 };

@@ -140,6 +140,9 @@ export const GoogleAgendaConexoes: React.FC<GoogleAgendaConexoesProps> = ({ prof
       )}
 
       <div className="space-y-1.5">
+        {profissionais.length === 0 && (
+          <Aviso>O seu login ainda não está ligado a uma profissional da equipe. Peça à administradora para conferir em Ajustes → Equipe.</Aviso>
+        )}
         {profissionais.map((p) => {
           const conta = contas[p.id];
           const ocupada = ocupadaId === p.id;

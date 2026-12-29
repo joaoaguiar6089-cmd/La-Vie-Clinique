@@ -9,6 +9,7 @@ import {
   instrucoesDaLeitura,
   normalizarLeitura,
 } from '../src/utils/leituraDePedido';
+import { podeFazer } from '../src/utils/funcoes';
 import { loginDoPedido } from './login';
 
 /**
@@ -108,6 +109,7 @@ export function criarRotasLeituraDePedido(): Router {
     const recusar = (status: number, erro: string) => res.status(status).json({ erro });
     const login = await loginDoPedido(req);
     if (!login || login.dono || (ehZulia && !login.clinicaId)) return recusar(401, 'login');
+    if (!podeFazer(login.papel, 'custos')) return recusar(403, 'sem-permissao');
 
     const agora = Date.now();
     const recentes = (pedidosPorLogin.get(login.uid) || []).filter((t) => agora - t < JANELA_MS);

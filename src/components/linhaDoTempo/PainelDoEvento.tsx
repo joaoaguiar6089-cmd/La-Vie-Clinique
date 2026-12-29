@@ -37,6 +37,7 @@ import { marcarAvaliacaoDispensada } from '../../services/databaseService';
 import { QuoteDesfecho } from '../quotes/QuoteDesfecho';
 import { AcoesDeOrcamento } from '../quotes/useAcoesDeOrcamento';
 import { BottomSheet } from '../common/BottomSheet';
+import { posso } from '../../lib/estadoDaClinica';
 
 /** De quem e de quê é o passo que o painel oferece começar. */
 export interface AlvoDoPasso {
@@ -240,7 +241,7 @@ export const PainelDoEvento: React.FC<PainelDoEventoProps> = ({ item, contexto, 
             ))}
           </ul>
         )}
-        <button
+        {posso('agenda') && <button
           type="button"
           onClick={fazer(() =>
             acoes.onAgendar({
@@ -254,7 +255,7 @@ export const PainelDoEvento: React.FC<PainelDoEventoProps> = ({ item, contexto, 
         >
           <CalendarPlus className="w-4 h-4" />
           Agendar
-        </button>
+        </button>}
       </Secao>
     </BottomSheet>
   );
@@ -322,7 +323,8 @@ const PassosDoOrcamento: React.FC<PassosProps & { q: Quote }> = ({ q, contexto, 
         </button>
       </Secao>
 
-      {anamneses.length > 0 && (
+      {/* Sem acesso às fichas não dá para saber se ela já respondeu: o passo não aparece. */}
+      {posso('saude') && anamneses.length > 0 && (
         <Secao titulo="Próximo passo · Anamnese">
           {anamneses.map((g) =>
             g.feita ? (
@@ -561,7 +563,7 @@ const PassosDoAtendimento: React.FC<Omit<PassosProps, 'contexto'> & { a: Attenda
       </LinhaDoPasso>
     </Secao>
 
-    <Secao titulo="Próximo passo · Relatório">
+    {posso('saude') && <Secao titulo="Próximo passo · Relatório">
       {acompanhamentoVisivel(a) ? (
         <LinhaDoPasso
           titulo={acompanhamentoComRegistro(a) ? 'Relatório registrado' : 'Relatório por preencher'}
@@ -572,6 +574,6 @@ const PassosDoAtendimento: React.FC<Omit<PassosProps, 'contexto'> & { a: Attenda
       ) : (
         <p className="text-body text-muted py-1.5">O relatório abre depois da visita.</p>
       )}
-    </Secao>
+    </Secao>}
   </>
 );

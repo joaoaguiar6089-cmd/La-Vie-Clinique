@@ -17,6 +17,7 @@ import {
 import { ItemDaLinhaDoTempo } from '../linhaDoTempo/ItemDaLinhaDoTempo';
 import { AcoesDaLinha, PainelDoEvento } from '../linhaDoTempo/PainelDoEvento';
 import { ContextoDaJornada } from '../../utils/passosDaJornada';
+import { posso } from '../../lib/estadoDaClinica';
 
 /**
  * A aba Resumo da ficha da paciente.
@@ -37,7 +38,7 @@ interface PatientResumoTabProps {
   onAgendarSessao: (plano: SessionPlan) => void;
   /**
    * O antes e depois por ângulo, montado pela página — é ela que tem o cadastro, as fotos das
-   * três fichas e o salvar. A aba Fotos mostra o mesmo.
+   * três fichas e o salvar. A aba Fotos mostra o mesmo. `null` para quem não vê as fichas.
    */
   antesEDepois: React.ReactNode;
 }
@@ -129,7 +130,7 @@ export const PatientResumoTab: React.FC<PatientResumoTabProps> = ({
                   </p>
                 )}
 
-                {!p.jaAgendada && (
+                {!p.jaAgendada && posso('agenda') && (
                   <button
                     type="button"
                     onClick={() => onAgendarSessao(p.plano)}
@@ -146,10 +147,12 @@ export const PatientResumoTab: React.FC<PatientResumoTabProps> = ({
       )}
 
       {/* 3. Evolução em foto */}
-      <section className="space-y-2">
-        <h3 className="font-serif-luxury text-title text-ink">Antes e depois</h3>
-        {antesEDepois}
-      </section>
+      {antesEDepois && (
+        <section className="space-y-2">
+          <h3 className="font-serif-luxury text-title text-ink">Antes e depois</h3>
+          {antesEDepois}
+        </section>
+      )}
 
       {/* 4. Linha do tempo */}
       <section className="space-y-2">
@@ -158,8 +161,8 @@ export const PatientResumoTab: React.FC<PatientResumoTabProps> = ({
           <div className="glass-card p-6 text-center">
             <p className="text-body-lg text-ink font-medium">Nada registrado ainda.</p>
             <p className="text-body text-muted mt-1">
-              Orçamentos, anamneses, avaliações e atendimentos aparecem aqui conforme forem
-              acontecendo.
+              {posso('saude') ? 'Orçamentos, anamneses, avaliações e atendimentos' : 'Orçamentos e atendimentos'}{' '}
+              aparecem aqui conforme forem acontecendo.
             </p>
           </div>
         ) : (

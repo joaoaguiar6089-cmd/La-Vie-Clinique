@@ -12,6 +12,7 @@ import { ProcedureSearchAdd } from './ProcedureSearchAdd';
 import { ProdutoSearchAdd } from './ProdutoSearchAdd';
 import { QuoteItemEditor } from './QuoteItemEditor';
 import { QuotePaymentOptionEditor } from './QuotePaymentOptionEditor';
+import { posso } from '../../lib/estadoDaClinica';
 import { CustoDeMaterialDoOrcamento } from './CustoDeMaterialDoOrcamento';
 import { LaserQuoteMapModal } from '../laser/LaserQuoteMapModal';
 import { ConfirmDialog } from '../ConfirmDialog';
@@ -178,7 +179,7 @@ export const ListaDeItensDoOrcamento: React.FC<{
       <TituloDeSecao
         titulo="Procedimentos e produtos"
         contagem={itens.length}
-        acao={
+        acao={posso('custos') && (
           <button
             type="button"
             onClick={() => orc.setMostrarCustos(!orc.mostrarCustos)}
@@ -191,7 +192,7 @@ export const ListaDeItensDoOrcamento: React.FC<{
           >
             {orc.mostrarCustos ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
           </button>
-        }
+        )}
       />
 
       {orc.errors.itens && (
@@ -342,7 +343,7 @@ export const TotaisDoOrcamento: React.FC<{ orc: OrcamentoEmEdicao; clinic: Clini
       </div>
 
       {/* Seção interna — custo de material. Nunca vai para o documento do orçamento. */}
-      <CustoDeMaterialDoOrcamento
+      {posso('custos') && <CustoDeMaterialDoOrcamento
         itens={itens}
         custos={orc.custos}
         produtos={orc.produtos}
@@ -351,7 +352,7 @@ export const TotaisDoOrcamento: React.FC<{ orc: OrcamentoEmEdicao; clinic: Clini
         onRecalcular={orc.recalcularConsumoDoItem}
         visivel={orc.mostrarCustos}
         onAlternarVisivel={() => orc.setMostrarCustos(!orc.mostrarCustos)}
-      />
+      />}
     </>
   );
 };

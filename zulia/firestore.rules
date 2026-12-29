@@ -7,10 +7,18 @@ rules_version = '2';
 //
 // QUEM É DE QUAL CLÍNICA
 // O login carrega, em custom claims gravadas pelo servidor (Admin SDK), a clínica (`clinicaId`) e o
-// papel (`admin` ou `profissional`). O dono da plataforma tem `donoDaPlataforma: true`. As regras
-// conferem só a claim — nenhum `get()` de perfil: a claim é a autoridade, e não custa leitura.
-// Um login sem claim de clínica (alguém que criou conta por fora) não alcança nada além do que é
-// público por link.
+// papel. O dono da plataforma tem `donoDaPlataforma: true`. As regras conferem só a claim — nenhum
+// `get()` de perfil: a claim é a autoridade, e não custa leitura. Um login sem claim de clínica
+// (alguém que criou conta por fora) não alcança nada além do que é público por link.
+//
+// O QUE CADA FUNÇÃO ALCANÇA (o espelho para as telas é src/utils/funcoes.ts — mudou aqui, muda lá)
+//   admin         tudo da clínica, e só ela: ajustes, equipe e histórico.
+//   profissional  agenda, cadastro, fichas de saúde, catálogo, vendas e custos.
+//   recepcao      agenda, cadastro e vendas. Nem ficha de saúde nem custo.
+//   financeiro    vendas e custos; vê a agenda e o cadastro sem mexer. Nada de saúde.
+// O banco não esconde um campo só: por isso o custo do produto e do atendimento, e as fotos de
+// antes e depois da paciente, moram em coleções próprias (`stock_costs`, `attendance_costs`,
+// `patient_photos`), e não no documento que a recepção lê.
 //
 // O QUE O DONO VÊ
 // Nada pelo navegador. O painel do dono passa pelo servidor (`server/dono.ts`), que exige o login
@@ -29,10 +37,45 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.get('clinicaId', null) == c;
     }
 
-    // A admin da clínica (a dona). Hoje as gravações de admin (equipe, plano) passam pelo servidor;
-    // esta função existe para as regras de plano e limites da etapa 3.
+    // A função do login. Sem a claim, vale como profissional: é o acesso que esses logins sempre
+    // tiveram. Um papel que não está na lista de quem pode não alcança nada.
+    function temPapel(c, papeis) {
+      return daClinica(c) && request.auth.token.get('papel', 'profissional') in papeis;
+    }
+
     function adminDa(c) {
-      return daClinica(c) && request.auth.token.get('papel', null) == 'admin';
+      return temPapel(c, ['admin']);
+    }
+
+    // Qualquer pessoa da equipe, com uma das funções que existem.
+    function equipe(c) {
+      return temPapel(c, ['admin', 'profissional', 'recepcao', 'financeiro']);
+    }
+
+    // Fichas, avaliações, relatórios, fotos clínicas; o catálogo e os modelos de ficha.
+    function saude(c) {
+      return temPapel(c, ['admin', 'profissional']);
+    }
+
+    // Marcar, remarcar, confirmar, cadastrar cliente.
+    function agenda(c) {
+      return temPapel(c, ['admin', 'profissional', 'recepcao']);
+    }
+
+    // Quanto a clínica paga: produto, lote, compra, material usado, simulação.
+    function custos(c) {
+      return temPapel(c, ['admin', 'profissional', 'financeiro']);
+    }
+
+    // O custo e as fotos já moram em coleções próprias nesta clínica? (`versaoDaBase`, gravada só
+    // pelo servidor, ver `scripts/ligar-funcoes.ts`.) A partir daí, gravar um deles de volta no
+    // documento que toda a equipe lê é recusado — uma aba antiga aberta faria isso sem perceber.
+    function basePreparada(c) {
+      return get(caminhoDaClinica(c)).data.get('versaoDaBase', 1) >= 2;
+    }
+
+    function semCampoAntigo(c, campos) {
+      return !request.resource.data.keys().hasAny(campos) || !basePreparada(c);
     }
 
     function dono() {
@@ -97,14 +140,16 @@ service cloud.firestore {
       // Os membros leem o próprio documento (plano, recursos, uso); o dono, só pelo servidor. Pelo
       // navegador, a equipe só mexe nos contadores de uso, e só junto com o cadastro que nasce ou
       // some (ver "PLANOS E LIMITES"). Criar clínica, mudar plano e recursos são do servidor.
-      allow read: if daClinica(c);
-      allow update: if daClinica(c) && soContadorDeUso(c);
+      allow read: if equipe(c);
+      allow update: if agenda(c) && soContadorDeUso(c);
       allow create, delete: if false;
 
-      // Catálogo de procedimentos: só a equipe. No plano gratuito, até 2 (criação contada).
+      // Catálogo de procedimentos: toda a equipe lê; mexe quem atende. No plano gratuito, até 2
+      // (criação contada).
       match /procedures/{procedureId} {
-        allow read, update, delete: if daClinica(c);
-        allow create: if daClinica(c)
+        allow read: if equipe(c);
+        allow update, delete: if saude(c);
+        allow create: if saude(c)
           && (!planoGratuito(c) || criacaoContada(c, 'procedimentos', 'ultimoProcedimento', procedureId, 2));
       }
 
@@ -112,68 +157,113 @@ service cloud.firestore {
       // página da paciente, sem conta, lê para se identificar.
       match /clinic_settings/public_profile {
         allow read: if true;
-        allow write: if daClinica(c);
+        allow write: if adminDa(c);
       }
 
-      // Mapa corporal da depilação a laser, sem preço: a paciente escolhe as áreas pela ficha.
+      // Mapa corporal da depilação a laser, sem preço: a paciente escolhe as áreas pela ficha. Muda
+      // junto com o catálogo.
       match /clinic_settings/laser_body_map {
         allow read: if true;
-        allow write: if daClinica(c);
+        allow write: if saude(c);
       }
 
-      // Perfil completo (com os vínculos de login), migrações, Google Agenda e o resto.
+      // O procedimento fixo Avaliação (catálogo) e as marcas das migrações do painel.
       match /clinic_settings/{docId} {
-        allow read, write: if daClinica(c);
+        allow write: if docId in ['procedimento_avaliacao', 'migrations'] && saude(c);
+      }
+
+      // As contas do Google Agenda: cada profissional conecta a dela, e o painel de quem mexe na
+      // agenda (a recepção inclusive) é que envia os horários.
+      match /clinic_settings/google_agenda {
+        allow read, write: if agenda(c);
+      }
+
+      // "Não são a mesma pessoa": os pares de cadastro parecido que a equipe já conferiu.
+      match /clinic_settings/pacientes_distintas {
+        allow write: if agenda(c);
+      }
+
+      // Perfil completo (com os vínculos de login) e o resto: a equipe lê, a administradora muda.
+      match /clinic_settings/{docId} {
+        allow read: if docId != 'google_agenda' && equipe(c);
+        allow write: if adminDa(c);
       }
 
       // Perguntas gerais e fichas-modelo da anamnese: o formulário público (link da paciente)
       // precisa ler; só a equipe edita. Não têm dado de paciente.
       match /anamnesis_general_questions/{questionId} {
         allow read: if true;
-        allow write: if daClinica(c);
+        allow write: if saude(c);
       }
 
       match /anamnesis_templates/{templateId} {
         allow read: if true;
-        allow write: if daClinica(c);
+        allow write: if saude(c);
       }
 
-      // Cadastros e fichas preenchidas: só a equipe. A paciente abre e salva a ficha pelo servidor
-      // (`/api/ficha-publica`), que confere o link e não passa por estas regras.
+      // Cadastros. Toda a equipe lê; mexe quem marca a agenda. Juntar, arquivar e apagar levam as
+      // fichas de saúde junto, então são de quem as alcança — a recepção não consegue nem marcar o
+      // cadastro como arquivado ou juntado.
       // No plano gratuito, até 5 clientes (criação contada; arquivada conta).
       match /patients/{patientId} {
-        allow read, update, delete: if daClinica(c);
-        allow create: if daClinica(c)
+        allow read: if equipe(c);
+        allow delete: if saude(c);
+        allow update: if semCampoAntigo(c, ['angulosAntesDepois'])
+          && (saude(c)
+            || (agenda(c) && !request.resource.data.diff(resource.data).affectedKeys()
+                  .hasAny(['juntadoA', 'juntadoEm', 'arquivadoEm', 'arquivoTotais', 'angulosAntesDepois'])));
+        allow create: if agenda(c)
+          && semCampoAntigo(c, ['angulosAntesDepois'])
           && (!planoGratuito(c) || criacaoContada(c, 'clientes', 'ultimoCliente', patientId, 5));
       }
 
+      // O antes e depois da paciente (as fotos escolhidas em cada ângulo), com o id do cadastro.
+      match /patient_photos/{patientId} {
+        allow read, write: if saude(c);
+      }
+
+      // Fichas preenchidas. A paciente abre e salva a dela pelo servidor (`/api/ficha-publica`),
+      // que confere o link e não passa por estas regras.
       match /anamnesis_records/{recordId} {
-        allow read, write: if daClinica(c);
+        allow read, write: if saude(c);
       }
 
       // Orçamentos: `get` público (o segredo é o id, um randomUUID), `list` e escrita só da equipe.
       match /quotes/{quoteId} {
         allow get: if true;
-        allow list, write: if daClinica(c);
+        allow list, write: if equipe(c);
       }
 
       // Numeração sequencial de orçamentos e recibos.
       match /counters/{counterId} {
-        allow read, write: if daClinica(c);
+        allow read, write: if equipe(c);
       }
 
       // Recibos levam o CPF da cliente e vão para ela em PDF, não por link: fechados.
       match /receipts/{receiptId} {
-        allow read, write: if daClinica(c);
+        allow read, write: if equipe(c);
       }
 
-      // Agenda e planos de sessão: só a equipe.
+      // Agenda e planos de sessão: toda a equipe vê; mexe quem marca.
       match /attendances/{attendanceId} {
-        allow read, write: if daClinica(c);
+        allow read: if equipe(c);
+        allow create: if agenda(c) && semCampoAntigo(c, ['custoMateriais']);
+        // Quem completa o valor dos materiais (o financeiro) só toca nas marcas deles.
+        allow update: if semCampoAntigo(c, ['custoMateriais'])
+          && (agenda(c)
+            || (custos(c) && request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(['materiaisRegistradosEm', 'materiaisSemValor', 'custoMateriais', 'updatedAt'])));
+        // O atendimento com relatório ou materiais leva os dois junto quando sai: só quem os
+        // alcança apaga, para o relatório não ficar solto.
+        allow delete: if saude(c)
+          || (agenda(c)
+              && resource.data.get('acompanhamentoPreenchidoEm', null) == null
+              && resource.data.get('materiaisRegistradosEm', null) == null);
       }
 
       match /session_plans/{planId} {
-        allow read, write: if daClinica(c);
+        allow read: if equipe(c);
+        allow write: if agenda(c);
       }
 
       // Link do agendamento (?agendamento=<token>): `get` público por id; quem não tem login só
@@ -194,8 +284,9 @@ service cloud.firestore {
         }
 
         allow get: if true;
-        allow list, create, delete: if daClinica(c);
-        allow update: if daClinica(c)
+        allow list: if equipe(c);
+        allow create, delete: if agenda(c);
+        allow update: if agenda(c)
           || (
             resource.data.situacao == 'ativo'
             && request.resource.data.diff(resource.data).affectedKeys()
@@ -207,62 +298,79 @@ service cloud.firestore {
           );
       }
 
-      // Avaliação e acompanhamento (modelos, perguntas e registros): documento interno da equipe,
-      // que a paciente nunca vê.
+      // Avaliação e acompanhamento (modelos, perguntas e registros): documento interno de quem
+      // atende, que a paciente nunca vê.
       match /evaluation_templates/{templateId} {
-        allow read, write: if daClinica(c);
+        allow read, write: if saude(c);
       }
 
       match /evaluation_general_questions/{questionId} {
-        allow read, write: if daClinica(c);
+        allow read, write: if saude(c);
       }
 
       match /evaluation_records/{recordId} {
-        allow read, write: if daClinica(c);
+        allow read, write: if saude(c);
       }
 
       match /followup_templates/{templateId} {
-        allow read, write: if daClinica(c);
+        allow read, write: if saude(c);
       }
 
       match /followup_general_questions/{questionId} {
-        allow read, write: if daClinica(c);
+        allow read, write: if saude(c);
       }
 
       match /followup_records/{attendanceId} {
-        allow read, write: if daClinica(c);
+        allow read, write: if saude(c);
       }
 
-      // Estoque, consumo padrão, materiais por atendimento e custo dos orçamentos: custo e margem
-      // são da equipe.
+      // Estoque. O produto (nome, unidade, valor repassado) e o consumo padrão toda a equipe lê: é
+      // deles que sai o orçamento calculado por consumo. O que a clínica paga mora à parte.
       match /stock_products/{productId} {
-        allow read, write: if daClinica(c);
+        allow read: if equipe(c);
+        allow delete: if custos(c);
+        allow create, update: if custos(c)
+          && semCampoAntigo(c, ['custoUnitario'])
+          && (!(request.resource.data.get('caixa', null) is map)
+              || !('custo' in request.resource.data.caixa)
+              || !basePreparada(c));
       }
 
       match /procedure_consumption/{procedureId} {
-        allow read, write: if daClinica(c);
+        allow read: if equipe(c);
+        allow write: if custos(c);
+      }
+
+      // Quanto custa cada produto e quanto custou o material de cada atendimento (o id é o do
+      // produto e o do atendimento).
+      match /stock_costs/{productId} {
+        allow read, write: if custos(c);
+      }
+
+      match /attendance_costs/{attendanceId} {
+        allow read, write: if custos(c);
       }
 
       match /attendance_materials/{attendanceId} {
-        allow read, write: if daClinica(c);
+        allow read, write: if custos(c);
       }
 
       match /quote_costs/{quoteId} {
-        allow read, write: if daClinica(c);
+        allow read, write: if custos(c);
       }
 
       // Estoque com lotes: os lotes de cada compra (com o saldo), o mínimo de cada tipo de produto
-      // e os pedidos de compra. Custo é da equipe, como o resto do estoque.
+      // e os pedidos de compra.
       match /stock_lots/{loteId} {
-        allow read, write: if daClinica(c);
+        allow read, write: if custos(c);
       }
 
       match /stock_types/{tipoId} {
-        allow read, write: if daClinica(c);
+        allow read, write: if custos(c);
       }
 
       match /purchase_orders/{pedidoId} {
-        allow read, write: if daClinica(c);
+        allow read, write: if custos(c);
       }
 
       // Simulações de custo, do Financeiro: custo de material, interno. Cada uma é de quem a criou
@@ -270,13 +378,36 @@ service cloud.firestore {
       // no próprio nome, e ninguém troca a dona de uma simulação. A profissional lista as suas
       // com `where('criadoPorUid', '==', uid)`: é o filtro que a regra consegue conferir.
       match /cost_simulations/{simulacaoId} {
-        allow read, delete: if daClinica(c)
+        allow read, delete: if custos(c)
           && (adminDa(c) || resource.data.criadoPorUid == request.auth.uid);
-        allow create: if daClinica(c)
+        allow create: if custos(c)
           && request.resource.data.criadoPorUid == request.auth.uid;
-        allow update: if daClinica(c)
+        allow update: if custos(c)
           && (adminDa(c) || resource.data.criadoPorUid == request.auth.uid)
           && request.resource.data.criadoPorUid == resource.data.criadoPorUid;
+      }
+
+      // Histórico de alterações: quem, quando e o que mudou. Cada registro nasce junto com a
+      // mudança, no nome de quem está logado e com a hora do servidor; ninguém edita nem apaga, nem
+      // a administradora, que é a única que lê. O que é feito pelo servidor (a ficha enviada pela
+      // cliente, os logins da equipe) é ele quem registra.
+      match /audit_log/{registroId} {
+        function registroValido(r) {
+          return r.keys().hasOnly(['em', 'porUid', 'porNome', 'area', 'acao', 'alvoId', 'alvoNome',
+                                   'pacienteId', 'resumo', 'mudancas'])
+            && r.em == request.time
+            && r.porUid == request.auth.uid
+            && r.porNome is string && r.porNome.size() <= 200
+            && r.area in ['cadastro', 'agenda', 'orcamento', 'recibo', 'documento', 'ficha', 'ajustes']
+            && r.acao is string && r.acao.size() <= 40
+            && r.alvoId is string && r.alvoId.size() <= 200
+            && r.resumo is string && r.resumo.size() <= 500
+            && (!('mudancas' in r) || (r.mudancas is list && r.mudancas.size() <= 40));
+        }
+
+        allow read: if adminDa(c);
+        allow create: if equipe(c) && registroValido(request.resource.data);
+        allow update, delete: if false;
       }
     }
 

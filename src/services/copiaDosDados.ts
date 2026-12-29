@@ -1,5 +1,6 @@
 import { getDocs, getDoc, query, where } from 'firebase/firestore';
 import { colecao, documento } from '../lib/clinicaAtual';
+import { baseComFuncoes } from '../lib/estadoDaClinica';
 import { ArquivoDoZip, montarZip } from '../utils/zip';
 import { baixarArquivo } from '../utils/exportHelpers';
 import { formatCpf } from '../utils/formatters';
@@ -28,6 +29,7 @@ import { formatCpf } from '../utils/formatters';
 /** Todas as coleções de uma clínica, com o nome que vai no LEIA-ME. */
 export const COLECOES_DA_CLINICA: { nome: string; rotulo: string }[] = [
   { nome: 'patients', rotulo: 'Pacientes (cadastro)' },
+  { nome: 'patient_photos', rotulo: 'Fotos escolhidas do antes e depois' },
   { nome: 'attendances', rotulo: 'Agendamentos e atendimentos' },
   { nome: 'session_plans', rotulo: 'Planos de sessões' },
   { nome: 'anamnesis_records', rotulo: 'Fichas de anamnese preenchidas' },
@@ -50,10 +52,16 @@ export const COLECOES_DA_CLINICA: { nome: string; rotulo: string }[] = [
   { nome: 'purchase_orders', rotulo: 'Pedidos de compra' },
   { nome: 'procedure_consumption', rotulo: 'Consumo padrão por procedimento' },
   { nome: 'attendance_materials', rotulo: 'Materiais usados nos atendimentos' },
+  { nome: 'stock_costs', rotulo: 'Custos dos produtos' },
+  { nome: 'attendance_costs', rotulo: 'Custos de material dos atendimentos' },
   { nome: 'cost_simulations', rotulo: 'Simulações de custo' },
   { nome: 'clinic_settings', rotulo: 'Dados e configurações da clínica' },
   { nome: 'counters', rotulo: 'Contadores de numeração' },
+  { nome: 'audit_log', rotulo: 'Histórico de alterações' },
 ];
+
+/** O que só existe depois de `scripts/ligar-funcoes.ts` (ver `baseComFuncoes`). */
+const SO_NA_BASE_COM_FUNCOES = new Set(['patient_photos', 'stock_costs', 'attendance_costs', 'audit_log']);
 
 /** As coleções que guardam documentos de uma paciente (`pacienteId`). */
 const COLECOES_DA_PACIENTE = [
@@ -432,8 +440,11 @@ export async function baixarCopiaDaClinica(opcoes: {
   const dados: Record<string, Documento[]> = {};
   const faltaram: string[] = [];
   let feito = 0;
-  for (const { nome, rotulo } of COLECOES_DA_CLINICA) {
-    opcoes.aoProgredir?.({ etapa: 'dados', feito, total: COLECOES_DA_CLINICA.length });
+  // Antes de a base ser preparada estas coleções não existem, e as regras ainda as recusam: pedi-las
+  // poria na lista do que "não pôde ser copiado" uma coisa que não falta.
+  const colecoes = COLECOES_DA_CLINICA.filter((c) => baseComFuncoes() || !SO_NA_BASE_COM_FUNCOES.has(c.nome));
+  for (const { nome, rotulo } of colecoes) {
+    opcoes.aoProgredir?.({ etapa: 'dados', feito, total: colecoes.length });
     try {
       dados[nome] = await lerColecao(nome);
     } catch (erro) {
@@ -473,6 +484,15 @@ export async function baixarCopiaDaPaciente(opcoes: {
       : [];
   } catch {
     faltaram.push('Cadastro (dados/patients.json)');
+  }
+  // Na base preparada as fotos escolhidas moram à parte, num documento com o id da paciente.
+  if (baseComFuncoes()) {
+    try {
+      const fotos = await getDoc(documento('patient_photos', opcoes.pacienteId));
+      if (fotos.exists()) dados.patient_photos = [{ id: fotos.id, ...(paraJson(fotos.data()) as Record<string, unknown>) }];
+    } catch {
+      faltaram.push('Fotos do antes e depois (dados/patient_photos.json)');
+    }
   }
   let feito = 1;
   for (const nome of COLECOES_DA_PACIENTE) {

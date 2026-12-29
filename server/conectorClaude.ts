@@ -3,6 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import * as z from 'zod';
 import { ehZulia } from '../src/lib/projetoFirebase';
+import { FUNCOES, podeFazer } from '../src/utils/funcoes';
 import { bancoAdmin } from './firebaseAdmin';
 import {
   agendar,
@@ -16,6 +17,7 @@ import {
   opcoesDeAgendamento,
   verAgenda,
   type BancoDaClinica,
+  type QuemConectou,
   type SalvarEventos,
 } from './conectorClaudeAgenda';
 import {
@@ -55,16 +57,16 @@ Nunca invente ids: use só os que as ferramentas devolveram. Datas em AAAA-MM-DD
 
 export interface OpcoesDoConector extends OpcoesDoLoginDoClaude {
   /** Para os testes: o banco da clínica do login (no ar, o Firestore). */
-  bancoDaClinica?: (clinicaId: string | null) => BancoDaClinica | null;
+  bancoDaClinica?: (clinicaId: string | null, quem?: QuemConectou) => BancoDaClinica | null;
   /** Para os testes: o envio ao Google (no ar, `salvarEventosPeloServidor`). */
   salvarNoGoogle?: SalvarEventos;
   /** Para os testes: outro relógio para "hoje" e "agora" da clínica. */
   instante?: () => Date;
 }
 
-const bancoPadrao = (clinicaId: string | null): BancoDaClinica | null => {
+const bancoPadrao = (clinicaId: string | null, quem?: QuemConectou): BancoDaClinica | null => {
   const db = bancoAdmin();
-  return db ? bancoDaClinicaNoFirestore(db, clinicaId) : null;
+  return db ? bancoDaClinicaNoFirestore(db, clinicaId, quem) : null;
 };
 
 /** A resposta de uma ferramenta: o resultado em JSON, ou o erro em português. */
@@ -86,7 +88,18 @@ const DATA = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'AAAA-MM-DD');
 const HORA = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'HH:MM');
 
 /** O servidor MCP de um pedido, com as ferramentas presas à clínica de quem conectou. */
-function servidorDoPedido(banco: BancoDaClinica, opcoes: OpcoesDoConector): McpServer {
+function servidorDoPedido(banco: BancoDaClinica, opcoes: OpcoesDoConector, login: LoginDoConector): McpServer {
+  /** As ferramentas que marcam e cadastram são de quem mexe na agenda; o financeiro só a vê. */
+  const mexendoNaAgenda = (fazer: () => Promise<unknown>) =>
+    responder(async () => {
+      const papel = (await banco.papelAtual?.()) ?? login.papel;
+      if (!podeFazer(papel, 'agenda')) {
+        throw new ErroDoConector(
+          `A sua função na clínica (${papel ? FUNCOES[papel].rotulo : 'sem função'}) vê a agenda, mas não marca nem cadastra. Peça a quem cuida da agenda.`
+        );
+      }
+      return fazer();
+    });
   const agora = () => agoraNaClinica(opcoes.instante ? opcoes.instante() : new Date());
   const enviarAoGoogle = criarEnvioAoGoogle(banco, opcoes.salvarNoGoogle ?? salvarEventosPeloServidor);
   const servidor = new McpServer({ name: 'agenda-venus-jk', version: '1.0.0' }, { instructions: INSTRUCOES });
@@ -130,7 +143,7 @@ function servidorDoPedido(banco: BancoDaClinica, opcoes: OpcoesDoConector): McpS
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     (a) =>
-      responder(() =>
+      mexendoNaAgenda(() =>
         cadastrarPaciente(banco, {
           nome: a.nome,
           telefone: a.telefone,
@@ -188,7 +201,7 @@ function servidorDoPedido(banco: BancoDaClinica, opcoes: OpcoesDoConector): McpS
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     (a) =>
-      responder(() =>
+      mexendoNaAgenda(() =>
         agendar(
           banco,
           {
@@ -217,7 +230,7 @@ function servidorDoPedido(banco: BancoDaClinica, opcoes: OpcoesDoConector): McpS
       inputSchema: { atendimento_id: z.string().max(200) },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    ({ atendimento_id }) => responder(() => linkDeConfirmacao(banco, atendimento_id))
+    ({ atendimento_id }) => mexendoNaAgenda(() => linkDeConfirmacao(banco, atendimento_id))
   );
 
   return servidor;
@@ -290,14 +303,14 @@ export function criarRotasDoConectorClaude(opcoes: OpcoesDoConector = {}): Route
       naoAutorizado(req, res, 'invalid_token');
       return;
     }
-    const banco = obterBanco(zulia ? login.clinicaId : null);
+    const banco = obterBanco(zulia ? login.clinicaId : null, { uid: login.uid, email: login.email });
     if (!banco) {
       res.status(503).json({ jsonrpc: '2.0', error: { code: -32603, message: 'Servidor sem a credencial do banco.' }, id: null });
       return;
     }
     anotarAcesso(login, req);
 
-    const servidor = servidorDoPedido(banco, opcoes);
+    const servidor = servidorDoPedido(banco, opcoes, login);
     const transporte = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => {
       transporte.close().catch(() => undefined);
