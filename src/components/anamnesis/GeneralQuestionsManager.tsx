@@ -329,7 +329,7 @@ export const GeneralQuestionsManager: React.FC<GeneralQuestionsManagerProps> = (
 
       {/* CREATE / EDIT MODAL */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 flex items-center justify-center p-3 sm:p-6 animate-fadeIn">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 flex items-center justify-center p-3 sm:p-6 animate-veu">
           <div className="relative w-full max-w-lg bg-surface rounded-sm border border-white/80 shadow-2xl overflow-hidden">
             <div className="px-6 py-4 bg-ink text-white flex items-center justify-between">
               <div className="flex items-center gap-2.5">

@@ -12,7 +12,7 @@ import {
   Recibo,
 } from '../../types';
 import type { DocumentosDoArquivo } from '../../services/databaseService';
-import { formatBRL, formatDate, formatDateOnly, formatDateShortYear } from '../../utils/formatters';
+import { formatBRL, formatDate, formatDateOnly, formatDateShortYear, formatarTelefone } from '../../utils/formatters';
 import {
   ehRealizado,
   instanteDoAtendimento,
@@ -148,7 +148,7 @@ export const PacienteArquivadaView: React.FC<{
     ? doc.fichas.length + doc.avaliacoes.length + doc.atendimentos.length + doc.orcamentos.length + doc.recibos.length
     : 0;
   const dados = [
-    paciente.contato,
+    formatarTelefone(paciente.contato),
     paciente.email,
     paciente.dataNascimento ? `nascida em ${formatDateOnly(paciente.dataNascimento)}` : '',
   ].filter(Boolean);

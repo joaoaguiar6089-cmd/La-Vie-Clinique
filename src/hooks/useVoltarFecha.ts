@@ -1,11 +1,11 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 /**
  * O botão voltar do celular fecha o painel aberto, em vez de sair do app.
  *
- * O app não tem rotas — a navegação é por estado — então, sem isto, abrir um formulário em tela
- * cheia e apertar voltar no Android descarta tudo e sai da aplicação. É o gesto mais natural do
- * mundo para "fechar isso aqui", e era o mais destrutivo.
+ * Um painel não é uma tela e não tem endereço próprio (`useTelaNoEndereco`) — então, sem isto, abrir
+ * um formulário em tela cheia e apertar voltar no Android descarta tudo e troca de tela. É o gesto
+ * mais natural do mundo para "fechar isso aqui", e era o mais destrutivo.
  *
  * Como funciona: ao abrir, o painel empilha uma entrada no histórico que não leva a lugar nenhum.
  * O voltar consome essa entrada, o `popstate` chega aqui e o painel fecha. Quando o painel é
@@ -32,9 +32,39 @@ import { useEffect } from 'react';
  */
 let largada: { marca: string; timer: ReturnType<typeof setTimeout> } | null = null;
 
+/** O fechamento de um painel está desempilhando a entrada dele, e o `popstate` ainda não chegou. */
+let desempilhando = false;
+const esperando: (() => void)[] = [];
+
+/** O `popstate` que está chegando veio do fechamento de um painel, e não de alguém apertando voltar. */
+export const voltandoSozinho = (): boolean => desempilhando;
+
 /**
- * O navegador, ao voltar no histórico, devolve a rolagem que a página tinha naquela entrada. Aqui
- * toda entrada é de um painel, e a página não muda de lugar ao fechar um — mas quando o painel
+ * Roda `acao` com o histórico parado — agora, ou assim que o desempilhar em andamento terminar.
+ * Empilhar no meio dele poria a entrada nova no lugar errado, e o voltar a desfaria.
+ */
+export function quandoOHistoricoParar(acao: () => void): void {
+  if (desempilhando) esperando.push(acao);
+  else acao();
+}
+
+function desempilhar(): void {
+  desempilhando = true;
+  const terminar = () => {
+    window.removeEventListener('popstate', terminar);
+    clearTimeout(prazo);
+    desempilhando = false;
+    esperando.splice(0).forEach((acao) => acao());
+  };
+  // O `popstate` sempre vem; o prazo é só para nada ficar esperando para sempre se ele não vier.
+  const prazo = setTimeout(terminar, 1000);
+  window.addEventListener('popstate', terminar);
+  window.history.back();
+}
+
+/**
+ * O navegador, ao voltar no histórico, devolve a rolagem que a página tinha naquela entrada. A
+ * página não muda de lugar ao fechar um painel, e uma tela abre no topo — mas quando o painel
  * leva a outra tela (o "Agendar" do painel da linha do tempo abre a Agenda), o `history.back()`
  * do fechamento devolvia a rolagem da tela Hoje à Agenda, que abria lá no rodapé.
  */
@@ -43,6 +73,11 @@ if (typeof window !== 'undefined' && 'scrollRestoration' in window.history) {
 }
 
 export function useVoltarFecha(aberto: boolean, fechar: () => void): void {
+  // Sempre a função do último render: a da abertura não sabe que algo foi digitado depois, e o
+  // voltar fechava o formulário sem perguntar se podia descartar.
+  const fecharRef = useRef(fechar);
+  fecharRef.current = fechar;
+
   useEffect(() => {
     if (!aberto || typeof window === 'undefined') return;
 
@@ -59,30 +94,37 @@ export function useVoltarFecha(aberto: boolean, fechar: () => void): void {
     }
 
     let fechadoPeloVoltar = false;
+    let encerrado = false;
     const aoVoltar = () => {
       // Quem saiu do histórico foi um painel aberto por cima deste — o calendário do formulário,
       // fechado ao escolher o dia —, e a nossa entrada voltou a ser o topo. O voltar não era
       // conosco: sem isto, escolher a data fechava o formulário inteiro.
       if (window.history.state?.laviePainel === marca) return;
       fechadoPeloVoltar = true;
-      fechar();
+      fecharRef.current();
+      // O painel pode não fechar: com algo digitado, ele pergunta se descarta. A entrada dele já foi
+      // gasta; sem repor, o voltar seguinte trocaria de tela por baixo da pergunta e o que foi
+      // digitado se perderia.
+      setTimeout(() => {
+        if (encerrado) return;
+        fechadoPeloVoltar = false;
+        window.history.pushState({ laviePainel: marca }, '');
+      }, 0);
     };
     window.addEventListener('popstate', aoVoltar);
 
     return () => {
+      encerrado = true;
       window.removeEventListener('popstate', aoVoltar);
       if (fechadoPeloVoltar) return;
       if (window.history.state?.laviePainel !== marca) return;
       const timer = setTimeout(() => {
         if (largada?.marca !== marca) return;
         largada = null;
-        if (window.history.state?.laviePainel === marca) window.history.back();
+        if (window.history.state?.laviePainel === marca) desempilhar();
       }, 0);
       largada = { marca, timer };
     };
-    // `fechar` costuma ser uma função nova a cada render; incluí-la republicaria a entrada no
-    // histórico a cada pintura. O que importa é a abertura.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aberto]);
 }
 

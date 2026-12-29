@@ -3,6 +3,7 @@ import { AlertCircle } from 'lucide-react';
 import { Patient } from '../../types';
 import { CadastroParecido, ROTULO_DO_MOTIVO } from '../../utils/pacientesRepetidos';
 import { AvisoTinta } from '../common/Tinta';
+import { formatarTelefone } from '../../utils/formatters';
 
 interface AvisoDeCadastroParecidoProps {
   /** De `cadastrosParecidos()`. Vazio, o aviso não aparece. */
@@ -38,7 +39,7 @@ export const AvisoDeCadastroParecido: React.FC<AvisoDeCadastroParecidoProps> = (
             <span className="min-w-0 flex-1">
               <span className="block font-semibold text-ink truncate">{patient.nome}</span>
               <span className="block text-[13px]">
-                {[patient.contato, ROTULO_DO_MOTIVO[motivo]].filter(Boolean).join(' · ')}
+                {[formatarTelefone(patient.contato), ROTULO_DO_MOTIVO[motivo]].filter(Boolean).join(' · ')}
               </span>
             </span>
             {onUsar && rotuloDaAcao && (

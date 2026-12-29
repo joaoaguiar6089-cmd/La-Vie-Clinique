@@ -13,7 +13,7 @@ import {
 import { ClinicProfile, MapaDeAreasPublico, Quote } from '../../types';
 import { getClinicProfileOnce, getQuoteById, getMapasDeAreasPublicos } from '../../services/databaseService';
 import { ProvedorDaMarcaDosDocumentos } from '../documentos/MarcaDosDocumentos';
-import { formatBRL } from '../../utils/formatters';
+import { formatBRL, formatarTelefone } from '../../utils/formatters';
 import {
   calcularOrcamento,
   itemDescontoPercentual,
@@ -388,7 +388,7 @@ export const PublicQuoteEntry: React.FC = () => {
         <div className="mt-8 pt-5 border-t border-line">
           <p className="text-body text-muted leading-relaxed">{clinica.legalNotice}</p>
           <p className="text-body text-ink-soft mt-3">
-            {[clinica.phone, clinica.instagram, clinica.email].filter(Boolean).join(' · ')}
+            {[formatarTelefone(clinica.phone), clinica.instagram, clinica.email].filter(Boolean).join(' · ')}
           </p>
         </div>
       </div>

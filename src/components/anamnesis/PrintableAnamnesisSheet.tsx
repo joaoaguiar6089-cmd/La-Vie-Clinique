@@ -31,6 +31,7 @@ import { ConfirmDialog, ConfirmRequest, aviso } from '../ConfirmDialog';
 import { equipeDaClinica, marcaDaClinica } from '../../utils/marca';
 import { IdentificacaoDaClinica } from '../documentos/IdentificacaoDaClinica';
 import { useEstiloDaMarca } from '../documentos/MarcaDosDocumentos';
+import { formatarTelefone } from '../../utils/formatters';
 
 interface PrintableAnamnesisSheetProps {
   record: AnamnesisRecord;
@@ -207,7 +208,7 @@ export const PrintableAnamnesisSheet: React.FC<PrintableAnamnesisSheetProps> = (
   const hasProfessional = !!professionalName;
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/80 flex items-center justify-center p-2 sm:p-4 md:p-6 animate-fadeIn">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/80 flex items-center justify-center p-2 sm:p-4 md:p-6 animate-veu">
       {/* Container */}
       <div className="relative w-full max-w-4xl bg-white rounded-sm shadow-2xl overflow-hidden max-h-[96vh] flex flex-col">
         {/* Screen Controls Header (hidden in print) */}
@@ -304,7 +305,7 @@ export const PrintableAnamnesisSheet: React.FC<PrintableAnamnesisSheetProps> = (
                 Contato / WhatsApp
               </span>
               <span className="font-semibold text-gray-800 block mt-0.5">
-                {record.pacienteContato || 'Não informado'}
+                {formatarTelefone(record.pacienteContato) || 'Não informado'}
               </span>
             </div>
 

@@ -578,7 +578,9 @@
    barra inferior cresce por dentro para não ficar embaixo dela, e o conteúdo
    das telas reserva a altura da barra + a faixa para nada terminar escondido.
    ========================================================================== */
-.pb-barra-inferior {
+/* `@utility`, e não uma classe solta: solta, ela vence o `sm:pb-…` de quem a usa, e o computador
+   ficava com uma faixa vazia no fim de toda tela, no lugar da barra que só existe no celular. */
+@utility pb-barra-inferior {
   padding-bottom: calc(var(--altura-barra-inferior) + env(safe-area-inset-bottom, 0px) + 16px);
 }
 
@@ -592,6 +594,12 @@
 @keyframes fadeIn {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+
+/* O véu escuro atrás de uma janela. Só a cor do fundo aparece aos poucos: com a opacidade, a janela
+   de dentro ficava transparente junto, com a tela de trás misturada no texto dela. */
+@keyframes surgirVeu {
+  from { background-color: transparent; }
 }
 
 @keyframes slideInLeft {
@@ -609,10 +617,11 @@
   to { transform: translateY(0); }
 }
 
-/* A janela central das fichas, no computador: chega crescendo um pouco, sem atravessar a tela. */
+/* A janela central das fichas, no computador: chega crescendo um pouco, sem atravessar a tela —
+   e opaca desde o primeiro quadro. */
 @keyframes surgirNoCentro {
-  from { opacity: 0; transform: translateY(8px) scale(0.985); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  from { transform: translateY(8px) scale(0.985); }
+  to { transform: translateY(0) scale(1); }
 }
 
 @keyframes surgirNaLista {
@@ -627,6 +636,14 @@
 
 .animate-fadeIn {
   animation: fadeIn 0.2s ease-out forwards;
+}
+
+/* `@utility`, e não uma classe solta: o painel lateral só tem véu do tablet para cima (`sm:`). */
+@utility animate-veu {
+  animation: surgirVeu 0.2s ease-out;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
 }
 
 .animate-slideInLeft {

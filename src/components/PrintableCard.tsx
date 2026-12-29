@@ -1,6 +1,6 @@
 import React from 'react';
 import { Procedure, ClinicProfile } from '../types';
-import { formatBRL } from '../utils/formatters';
+import { formatBRL, formatarTelefone } from '../utils/formatters';
 import { getCatalogPrice, formatDiscountPercent } from '../utils/catalogPricing';
 import { getProcedureDoctors } from '../utils/doctorHelpers';
 import { Sparkles, Clock, Calendar, CheckCircle2, ShieldCheck, Stethoscope } from 'lucide-react';
@@ -156,7 +156,7 @@ export const PrintableCard: React.FC<PrintableCardProps> = ({
 
       {/* Footer */}
       <div className="text-center text-[10px] text-muted pt-2 border-t border-line">
-        <p>📱 {clinic.phone} • 📸 {clinic.instagram}</p>
+        <p>📱 {formatarTelefone(clinic.phone)} • 📸 {clinic.instagram}</p>
         <p className="mt-0.5">{clinic.address} • {clinic.cityState}</p>
       </div>
     </div>

@@ -24,7 +24,7 @@ import {
 } from '../documentos/estiloA4';
 import { LogoDaFolha, useEstiloDaMarca, useMarcaDosDocumentos } from '../documentos/MarcaDosDocumentos';
 import { esperarFontesDosDocumentos } from '../../utils/marcaDosDocumentos';
-import { formatBRL } from '../../utils/formatters';
+import { formatBRL, formatarTelefone } from '../../utils/formatters';
 import { custoDaLinha, formatarPrecoUnitario, quantidadeComUnidade, valorClienteDaLinha } from '../../utils/estoque';
 import { totaisDoProcedimento } from '../../utils/simulacaoDeCusto';
 import { partesDoNomeDaClinica } from '../../utils/recibos';
@@ -319,7 +319,7 @@ const Totais: React.FC<{ simulacao: SimulacaoDeCusto }> = ({ simulacao }) => {
 };
 
 const Rodape: React.FC<{ clinica: DadosDaClinica }> = ({ clinica }) => {
-  const assinatura = [partesDoNomeDaClinica(clinica.name).curto, clinica.cityState, clinica.phone].filter(Boolean).join(' • ');
+  const assinatura = [partesDoNomeDaClinica(clinica.name).curto, clinica.cityState, formatarTelefone(clinica.phone)].filter(Boolean).join(' • ');
   return (
     <div style={{ flexShrink: 0, paddingTop: 12, borderTop: `1px solid ${HAIRLINE}` }}>
       <div style={{ display: 'flex', gap: 22, justifyContent: 'space-between', alignItems: 'flex-start' }}>

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { MapaDeAreasPublico, Quote, QuoteClinicSnapshot, QuoteItem } from '../../types';
-import { formatBRL } from '../../utils/formatters';
+import { formatBRL, formatarTelefone } from '../../utils/formatters';
 import {
   calcularOrcamento,
   itemDescontoPercentual,
@@ -191,7 +191,7 @@ const Identificacao: React.FC<{ quote: Quote }> = ({ quote }) => (
     </div>
     <div style={{ fontSize: 11, color: CINZA, marginTop: 5 }}>
       {[
-        quote.pacienteContato,
+        formatarTelefone(quote.pacienteContato),
         quote.jaTeveAvaliacao && quote.dataAvaliacao
           ? `avaliação em ${dataCurta(quote.dataAvaliacao)}`
           : null,
@@ -532,7 +532,7 @@ const RodapeLegal: React.FC<{ clinic: QuoteClinicSnapshot }> = ({ clinic }) => (
         {clinic.legalNotice}
       </div>
       <div style={{ fontSize: 9.5, color: CINZA, textAlign: 'right', lineHeight: 1.6, flexShrink: 0 }}>
-        <div>{[clinic.phone, clinic.instagram].filter(Boolean).join(' · ')}</div>
+        <div>{[formatarTelefone(clinic.phone), clinic.instagram].filter(Boolean).join(' · ')}</div>
         {clinic.email && <div>{clinic.email}</div>}
       </div>
     </div>

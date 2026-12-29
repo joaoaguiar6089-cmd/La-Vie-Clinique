@@ -196,7 +196,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
   return (
     <>
       <div
-        className={`fixed inset-0 z-50 flex justify-end sm:bg-black/45 sm:animate-fadeIn ${
+        className={`fixed inset-0 z-50 flex justify-end sm:bg-black/45 sm:animate-veu ${
           central ? 'sm:justify-center sm:items-center sm:p-5 lg:p-8' : ''
         }`}
         role="dialog"

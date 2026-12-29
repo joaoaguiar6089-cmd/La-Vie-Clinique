@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
+    "verificar": "tsx scripts/verificar-tudo.ts",
     "publicar-regras": "tsx scripts/publicar-regras.ts",
     "criar-clinica": "tsx scripts/criar-clinica.ts"
   },

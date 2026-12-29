@@ -223,7 +223,7 @@ const PainelMais: React.FC<{
       role="dialog"
       aria-modal="true"
       aria-label="Mais"
-      className="sm:hidden fixed inset-0 z-[60] bg-ink text-cream overflow-y-auto overscroll-contain animate-fadeIn"
+      className="sm:hidden fixed inset-0 z-[60] bg-ink text-cream overflow-y-auto overscroll-contain"
     >
       <div className="min-h-full px-6 pt-[max(16px,env(safe-area-inset-top))] pb-[max(20px,env(safe-area-inset-bottom))] flex flex-col">
         <div className="flex items-center justify-between pt-2">

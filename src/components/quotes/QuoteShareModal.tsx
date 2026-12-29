@@ -4,6 +4,7 @@ import { ClinicProfile, Quote } from '../../types';
 import { buildPublicLink } from '../../utils/publicLinks';
 import { primeiroNomeDe } from '../../utils/agendamentoLink';
 import { montarMensagem } from '../../utils/mensagensDoWhatsApp';
+import { formatarTelefone } from '../../utils/formatters';
 
 interface QuoteShareModalProps {
   quote: Quote | null;
@@ -58,7 +59,7 @@ export const QuoteShareModal: React.FC<QuoteShareModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center sm:p-4 animate-fadeIn">
+    <div className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center sm:p-4 animate-veu">
       <div className="w-full sm:max-w-md max-h-[88vh] overflow-y-auto bg-surface rounded-t-2xl sm:rounded-card shadow-2xl sm:border sm:border-line animate-slideUpSheet sm:animate-none pb-area-segura sm:pb-0">
         <div className="bg-ink px-6 py-4 flex items-start justify-between">
           <div>
@@ -116,7 +117,7 @@ export const QuoteShareModal: React.FC<QuoteShareModalProps> = ({
           >
             <MessageCircle className="w-4 h-4" />
             Enviar no WhatsApp
-            {quote.pacienteContato ? ` · ${quote.pacienteContato}` : ''}
+            {quote.pacienteContato ? ` · ${formatarTelefone(quote.pacienteContato)}` : ''}
           </a>
 
           {primeiraVez && (

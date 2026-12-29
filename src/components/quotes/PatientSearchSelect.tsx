@@ -5,6 +5,7 @@ import { cadastrosParecidos, nomeCombina } from '../../utils/pacientesRepetidos'
 import { AvisoDeCadastroParecido } from '../patients/AvisoDeCadastroParecido';
 import { CampoComLista } from '../common/CampoComLista';
 import { OpcaoDaLista } from '../common/JanelaDeEscolha';
+import { formatarTelefone } from '../../utils/formatters';
 
 interface PatientSearchSelectProps {
   patients: Patient[];
@@ -41,7 +42,7 @@ export const PatientSearchSelect: React.FC<PatientSearchSelectProps> = ({
             (!!digitos && (p.contato || '').replace(/\D/g, '').includes(digitos))
         )
       : patients;
-    return base.map((p) => ({ valor: p.id, rotulo: p.nome, lateral: p.contato || undefined }));
+    return base.map((p) => ({ valor: p.id, rotulo: p.nome, lateral: formatarTelefone(p.contato) || undefined }));
   };
 
   const selecionado = pacienteId ? patients.find((p) => p.id === pacienteId) : undefined;

@@ -67,7 +67,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
   return (
     <div
-      className={`fixed inset-0 z-[60] flex items-end justify-center bg-black/50 animate-fadeIn ${
+      className={`fixed inset-0 z-[60] flex items-end justify-center bg-black/50 animate-veu ${
         noCentroNoComputador ? 'sm:items-center sm:p-6' : ''
       }`}
       role="dialog"

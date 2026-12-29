@@ -76,7 +76,7 @@ export const ProcedureDetailModal: React.FC<ProcedureDetailModalProps> = ({
   ].filter((s) => s.value);
 
   return (
-    <div className="fixed inset-0 z-50 sm:bg-black/60 sm: sm:flex sm:items-center sm:justify-center sm:p-6 animate-fadeIn">
+    <div className="fixed inset-0 z-50 sm:bg-black/60 sm: sm:flex sm:items-center sm:justify-center sm:p-6 animate-veu">
       <div className="relative w-full h-full sm:h-auto sm:max-w-4xl sm:max-h-[85vh] bg-surface sm:rounded-2xl overflow-hidden sm:shadow-2xl sm:border sm:border-white/60 flex flex-col">
         {/* ============ MOBILE (<640px): full-screen ============ */}
         <div className="sm:hidden flex-1 overflow-y-auto">

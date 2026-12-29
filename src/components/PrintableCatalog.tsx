@@ -2,7 +2,7 @@ import React from 'react';
 import { Procedure, ClinicProfile } from '../types';
 import { resolverCamposDoLaser } from '../utils/laserAreas';
 import { ListaDeAreasEValores } from './laser/ListaDeAreasEValores';
-import { formatBRL } from '../utils/formatters';
+import { formatBRL, formatarTelefone } from '../utils/formatters';
 import { getCatalogPrice, formatDiscountPercent } from '../utils/catalogPricing';
 import { getProcedureDoctors, getClinicDoctors } from '../utils/doctorHelpers';
 import { Sparkles, Clock, Home, ChevronRight, MessageCircle } from 'lucide-react';
@@ -563,7 +563,7 @@ export const PrintableCatalog: React.FC<PrintableCatalogProps> = ({
                 <div>
                   <p className="font-semibold text-ink">📍 {clinic.address} • {clinic.cityState}</p>
                   <div className="text-[11px] text-muted mt-1 flex items-center flex-wrap gap-x-2">
-                    <span>📱 Agendamentos: <strong className="text-ink">{clinic.phone}</strong></span>
+                    <span>📱 Agendamentos: <strong className="text-ink">{formatarTelefone(clinic.phone)}</strong></span>
                     <a
                       href={whatsAppUrl}
                       target="_blank"
@@ -670,7 +670,7 @@ export const PrintableCatalog: React.FC<PrintableCatalogProps> = ({
             {/* Interior Page Footer */}
             <div className="pt-3 border-t border-line flex items-center justify-between gap-2 text-[11px] text-muted">
               <div className="flex items-center gap-2.5 flex-wrap">
-                <span>📱 {clinic.phone}</span>
+                <span>📱 {formatarTelefone(clinic.phone)}</span>
                 <a
                   href={whatsAppUrl}
                   target="_blank"

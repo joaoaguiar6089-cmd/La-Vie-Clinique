@@ -138,7 +138,7 @@ export const JanelaDeEscolha: React.FC<JanelaDeEscolhaProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-x-0 z-[75] flex items-center justify-center p-4 bg-black/45 animate-fadeIn"
+      className="fixed inset-x-0 z-[75] flex items-center justify-center p-4 bg-black/45 animate-veu"
       style={area ? { top: area.top, height: area.altura } : { top: 0, bottom: 0 }}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) fechar();

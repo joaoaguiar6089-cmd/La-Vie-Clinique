@@ -10,7 +10,7 @@ import {
   Users,
 } from 'lucide-react';
 import { buildWhatsAppUrl } from '../../utils/whatsapp';
-import { formatDateShortYear } from '../../utils/formatters';
+import { formatDateShortYear, formatarTelefone } from '../../utils/formatters';
 import {
   diaDoAgendamento,
   FiltroDaLista,
@@ -366,7 +366,7 @@ export const PatientsListView: React.FC<PatientsListViewProps> = ({
               const agendamento = comAgendamento ? linha.proximoAgendamento : undefined;
               const ultimo = filtro === 'com_atendimento' ? linha.ultimoAtendimento : undefined;
               const sub = agendamento
-                ? `${agendamento.procedimento}${linha.contato ? ` · ${linha.contato}` : ''}`
+                ? `${agendamento.procedimento}${linha.contato ? ` · ${formatarTelefone(linha.contato)}` : ''}`
                 : ultimo
                 ? `${plural(linha.totalAtendimentos, 'atendimento', 'atendimentos')} · último ${formatDateShortYear(
                     ultimo.data
@@ -374,8 +374,8 @@ export const PatientsListView: React.FC<PatientsListViewProps> = ({
                 : linha.ultimaInteracao
                 ? `${formatDateShortYear(linha.ultimaInteracao.data)} · ${
                     ROTULO_DA_INTERACAO[linha.ultimaInteracao.tipo]
-                  }${linha.contato ? ` · ${linha.contato}` : ''}`
-                : linha.contato || 'Sem telefone nem e-mail';
+                  }${linha.contato ? ` · ${formatarTelefone(linha.contato)}` : ''}`
+                : formatarTelefone(linha.contato) || 'Sem telefone nem e-mail';
 
               return (
                 <li key={linha.id} className="flex items-center gap-2 border-b border-ink/8">

@@ -46,6 +46,7 @@ import {
   Scan,
 } from 'lucide-react';
 import { ListaSuspensa } from '../common/ListaSuspensa';
+import { formatarTelefone } from '../../utils/formatters';
 
 const formatCpf = (raw: string): string => {
   const digits = raw.replace(/\D/g, '').slice(0, 11);
@@ -628,7 +629,7 @@ export const AnamnesisFormFillModal: React.FC<AnamnesisFormFillModalProps> = ({
                     placeholderDaBusca="Buscar pelo nome ou telefone…"
                     valor={selectedPatientId}
                     onMudar={setSelectedPatientId}
-                    opcoes={patients.map((pat) => ({ valor: pat.id, rotulo: pat.nome, detalhe: pat.contato || undefined }))}
+                    opcoes={patients.map((pat) => ({ valor: pat.id, rotulo: pat.nome, detalhe: formatarTelefone(pat.contato) || undefined }))}
                   />
                   {errors['patient_select'] && (
                     <p className="text-[13px] text-danger mt-1">{errors['patient_select']}</p>

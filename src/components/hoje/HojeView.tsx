@@ -157,7 +157,7 @@ export const HojeView: React.FC<HojeViewProps> = ({
     <div className="relative min-h-dvh">
       {/* O relevo do login, preso à tela enquanto o conteúdo rola por cima. É `sticky` (e não
           `fixed`, que passaria por cima do menu lateral), e o conteúdo sobe sobre ele com margem
-          negativa; no fim da tela ele para junto com ela, sem cobrir o rodapé. */}
+          negativa. */}
       <div
         aria-hidden="true"
         className="sticky top-0 h-dvh overflow-hidden pointer-events-none select-none bg-cream"

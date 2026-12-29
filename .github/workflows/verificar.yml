@@ -1,0 +1,33 @@
+# Confere cada envio: os tipos, a montagem do site e as conferências que não precisam de banco.
+# Não publica nada e não usa nenhuma credencial — quem publica é o Google AI Studio.
+name: Verificar
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verificar-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Sem `npm ci`: o package-lock.json não vai para o repositório.
+      - run: npm install --no-audit --no-fund
+      - name: Tipos
+        run: npm run lint
+      - name: Conferências
+        run: npm run verificar
+      - name: Montagem do site
+        run: npm run build

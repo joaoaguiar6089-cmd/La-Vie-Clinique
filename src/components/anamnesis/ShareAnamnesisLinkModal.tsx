@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { PROFISSIONAL_PADRAO, nomeDaClinica } from '../../utils/marca';
 import { ListaSuspensa } from '../common/ListaSuspensa';
+import { formatarTelefone } from '../../utils/formatters';
 
 interface ShareAnamnesisLinkModalProps {
   isOpen: boolean;
@@ -119,7 +120,7 @@ export const ShareAnamnesisLinkModal: React.FC<ShareAnamnesisLinkModalProps> = (
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center sm:p-6 animate-fadeIn"
+      className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center sm:p-6 animate-veu"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -214,7 +215,7 @@ export const ShareAnamnesisLinkModal: React.FC<ShareAnamnesisLinkModalProps> = (
                 }}
                 opcoes={[
                   { valor: '', rotulo: 'Nenhuma', detalhe: 'qualquer paciente nova pode preencher' },
-                  ...patients.map((pat) => ({ valor: pat.id, rotulo: pat.nome, detalhe: pat.contato || undefined })),
+                  ...patients.map((pat) => ({ valor: pat.id, rotulo: pat.nome, detalhe: formatarTelefone(pat.contato) || undefined })),
                 ]}
               />
             </div>

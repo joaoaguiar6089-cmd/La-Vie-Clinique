@@ -4,6 +4,7 @@ import { LinhaDePaciente } from '../../utils/patientsPanel';
 import { ParRepetido, ROTULO_DO_MOTIVO } from '../../utils/pacientesRepetidos';
 import { SidePanel } from '../common/SidePanel';
 import { Avatar, AvisoTinta } from '../common/Tinta';
+import { formatarTelefone } from '../../utils/formatters';
 
 interface CadastrosRepetidosPanelProps {
   aberto: boolean;
@@ -22,7 +23,7 @@ const UmDoPar: React.FC<{ linha: LinhaDePaciente }> = ({ linha }) => (
     <span className="min-w-0">
       <span className="block text-[15px] font-bold text-ink truncate">{linha.nome}</span>
       <span className="block text-[13px] text-ink-soft truncate">
-        {[linha.patient ? null : 'sem cadastro', linha.contato].filter(Boolean).join(' · ') ||
+        {[linha.patient ? null : 'sem cadastro', formatarTelefone(linha.contato)].filter(Boolean).join(' · ') ||
           'Sem telefone'}
       </span>
     </span>

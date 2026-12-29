@@ -25,14 +25,14 @@ const ok = (nome: string, condicao: boolean, extra = '') => {
 const igual = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 console.log('\nNormalização');
-ok('ausente vira centralizado', igual(normalizarEnquadramento(undefined), { x: 50, y: 50, zoom: 1 }));
+ok('ausente vira centralizado', igual(normalizarEnquadramento(undefined), { x: 50, y: 50, zoom: 1, giro: 0 }));
 ok(
   'valores fora da faixa são contidos',
-  igual(normalizarEnquadramento({ x: -20, y: 180, zoom: 0.3 }), { x: 0, y: 100, zoom: 1 })
+  igual(normalizarEnquadramento({ x: -20, y: 180, zoom: 0.01 }), { x: 0, y: 100, zoom: 0.05, giro: 0 })
 );
 ok(
   'lixo do banco não vira NaN',
-  igual(normalizarEnquadramento({ x: 'a' as unknown as number, y: NaN, zoom: Infinity }), { x: 50, y: 50, zoom: 1 })
+  igual(normalizarEnquadramento({ x: 'a' as unknown as number, y: NaN, zoom: Infinity }), { x: 50, y: 50, zoom: 1, giro: 0 })
 );
 
 console.log('\nO que vai para o banco');
