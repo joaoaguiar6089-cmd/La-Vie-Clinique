@@ -38,7 +38,7 @@ import { ContextoDaJornada, OrigemDaVisita } from '../../utils/passosDaJornada';
 import { PrintableAnamnesisSheet } from '../anamnesis/PrintableAnamnesisSheet';
 import { FichaFillModal } from '../fichas/FichaFillModal';
 import { SkeletonLinhas } from '../common/Skeleton';
-import { gravarLocal, lerLocal } from '../../lib/estadoDaClinica';
+import { gravarLocal, lerLocal, posso } from '../../lib/estadoDaClinica';
 
 interface LinhaDoTempoDaClinicaProps {
   clinic: ClinicProfile;
@@ -317,7 +317,10 @@ export const LinhaDoTempoDaClinica: React.FC<LinhaDoTempoDaClinicaProps> = ({
               >
                 Todos
               </button>
-              {TIPOS_DA_LINHA.map(({ tipo, rotulo }) => (
+              {TIPOS_DA_LINHA.filter(
+                // Anamnese e relatório são ficha de saúde: um filtro com zero enganaria quem não as vê.
+                ({ tipo }) => posso('saude') || (tipo !== 'anamnese' && tipo !== 'acompanhamento')
+              ).map(({ tipo, rotulo }) => (
                 <button
                   key={tipo}
                   type="button"
@@ -358,7 +361,9 @@ export const LinhaDoTempoDaClinica: React.FC<LinhaDoTempoDaClinicaProps> = ({
             <p className="text-[14px] text-ink-soft mt-1">
               {dias < MAIOR_PERIODO_DA_LINHA
                 ? 'Aumente o período para ver mais.'
-                : 'Orçamentos, anamneses, avaliações, atendimentos e relatórios aparecem aqui conforme acontecem.'}
+                : posso('saude')
+                  ? 'Orçamentos, anamneses, avaliações, atendimentos e relatórios aparecem aqui conforme acontecem.'
+                  : 'Orçamentos, avaliações e atendimentos aparecem aqui conforme acontecem.'}
             </p>
           </div>
         ) : (

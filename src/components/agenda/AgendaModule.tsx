@@ -21,6 +21,7 @@ import {
   subscribeToSessionPlans,
 } from '../../services/databaseService';
 import { salvarAtendimento } from '../../services/attendanceWorkflow';
+import { posso } from '../../lib/estadoDaClinica';
 import {
   AgendaVisao,
   AGENDA_VISAO_STORAGE_KEY,
@@ -50,6 +51,7 @@ import {
 } from '../../utils/attendances';
 import { aviso, ConfirmDialog, ConfirmRequest } from '../ConfirmDialog';
 import { AttendanceFormModal, ModoDoFormulario } from '../patients/AttendanceFormModal';
+import { avisoDeExclusaoComRelatorio } from '../fichas/avisoDeExclusaoComRelatorio';
 import { AgendaToolbar } from './AgendaToolbar';
 import { AgendaGradeView } from './AgendaGradeView';
 import { AgendaMesView } from './AgendaMesView';
@@ -135,6 +137,8 @@ export const AgendaModule: React.FC<AgendaModuleProps> = ({
   onAbrirPaciente,
 }) => {
   const hoje = hojeISO();
+  /** O financeiro vê a agenda sem mexer nela. */
+  const podeMexer = posso('agenda');
 
   const [visao, setVisao] = useState<AgendaVisao>(visaoInicial);
   const [dataFoco, setDataFoco] = useState<DataISO>(hoje);
@@ -619,6 +623,11 @@ export const AgendaModule: React.FC<AgendaModuleProps> = ({
 
   const pedirExclusao = (a: Attendance) => {
     setDetalhe(null);
+    const impedida = avisoDeExclusaoComRelatorio(a);
+    if (impedida) {
+      setConfirmacao(impedida);
+      return;
+    }
     setConfirmacao({
       titulo: 'Excluir atendimento',
       textoConfirmar: 'Excluir',
@@ -662,7 +671,7 @@ export const AgendaModule: React.FC<AgendaModuleProps> = ({
     }
     // Compareceu: o relatório é o passo seguinte, e é agora que a profissional lembra. Com mais de
     // um procedimento, a janela oferece o relatório de cada um.
-    if (formulario?.modo === 'confirmacao') {
+    if (formulario?.modo === 'confirmacao' && posso('saude')) {
       if (registros.length > 1) {
         setRelatoriosDaVisita(registros);
       } else {
@@ -682,7 +691,7 @@ export const AgendaModule: React.FC<AgendaModuleProps> = ({
         onProximo={() => andar(1)}
         onHoje={() => setDataFoco(hoje)}
         // O dia em foco, e não hoje: quem tocou num dia e depois em "Agendar" quer aquele dia.
-        onNovo={() => abrirNovo({ data: dataFoco })}
+        onNovo={podeMexer ? () => abrirNovo({ data: dataFoco }) : undefined}
         semana={
           /* Faixa da semana — só no celular, e só na visão de dia: na semana e no mês o próprio
              calendário já é a navegação. */
@@ -707,23 +716,23 @@ export const AgendaModule: React.FC<AgendaModuleProps> = ({
       )}
 
       {/* No topo: é a cliente esperando resposta, e a decisão é rápida. */}
-      <AgendaRespostasClientes
+      {podeMexer && <AgendaRespostasClientes
         respostas={respostasDasClientes}
         onAbrir={setDetalhe}
         onAprovar={pedirAprovacao}
         onRecusar={pedirRecusa}
         onRemarcar={abrirRemarcacao}
         onExcluir={pedirExclusao}
-      />
+      />}
 
-      <AgendaAConfirmar
+      {podeMexer && <AgendaAConfirmar
         aConfirmar={aConfirmar}
         clinic={clinic}
         catalogo={catalogProcedures}
         pacientes={pacientes}
         onAbrirAtendimento={setDetalhe}
         onConfirmar={(a) => alternarConfirmacao(a, true)}
-      />
+      />}
 
       <AgendaFiltros
         professionals={professionals}
@@ -749,8 +758,8 @@ export const AgendaModule: React.FC<AgendaModuleProps> = ({
           professionals={professionals}
           rotulosDePlano={rotulosDePlano}
           onAbrirAtendimento={setDetalhe}
-          onNovoEm={(data, hora) => abrirNovo({ data, hora })}
-          onConfirmar={(a) => alternarConfirmacao(a, !a.confirmadoEm)}
+          onNovoEm={podeMexer ? (data, hora) => abrirNovo({ data, hora }) : undefined}
+          onConfirmar={podeMexer ? (a) => alternarConfirmacao(a, !a.confirmadoEm) : undefined}
           onErro={setErro}
         />
       ) : visao === 'mes' ? (
@@ -773,7 +782,7 @@ export const AgendaModule: React.FC<AgendaModuleProps> = ({
           rotulosDePlano={rotulosDePlano}
           hoje={hoje}
           onAbrirAtendimento={setDetalhe}
-          onNovoEm={(data, hora) => abrirNovo({ data, hora })}
+          onNovoEm={podeMexer ? (data, hora) => abrirNovo({ data, hora }) : undefined}
           onSoltarEm={soltarEm}
           arrastando={arrastando}
           onArrastarInicio={setArrastando}
@@ -783,21 +792,21 @@ export const AgendaModule: React.FC<AgendaModuleProps> = ({
         />
       )}
 
-      <p className="text-[13px] text-ink-soft text-center">
+      {podeMexer && <p className="text-[13px] text-ink-soft text-center">
         {ehCelular
           ? 'Toque num horário livre para agendar.'
           : 'Clique num horário vazio para agendar. Arraste um agendamento para remarcá-lo.'}
-      </p>
+      </p>}
 
       {/* Ao final, e não no topo: é trabalho represado de outros dias, e quem abre a agenda
           quer ver o dia de hoje antes de qualquer outra coisa. */}
-      <AgendaPendencias
+      {podeMexer && <AgendaPendencias
         pendentes={pendentes}
         onIrParaData={irParaDia}
         onCompareceu={abrirConfirmacao}
         onFaltou={(a) => marcarStatus(a, 'faltou')}
         onRemarcar={abrirRemarcacao}
-      />
+      />}
       </div>
 
       {detalheAoVivo && (

@@ -30,8 +30,9 @@ continua nos nomes internos, que trocar só traria risco: o projeto `zulia-plata
 - **Na migração, a equipe da La Vie mantém as senhas** (os logins são copiados com as senhas).
 - **Cada clínica se cadastra sozinha:** e-mail confirmado, nome da clínica, e já entra no
   plano gratuito.
-- **Tipos de login dentro da clínica: os de hoje** — admin (a dona: tudo, inclusive equipe,
-  plano e pagamento) e profissional (o dia a dia).
+- **Tipos de login dentro da clínica:** admin (a dona: tudo, inclusive equipe, plano e pagamento),
+  profissional (o dia a dia) e, desde 12/2026, recepção e financeiro. Ver "Funções da equipe e
+  histórico".
 - **Endereço:** decidir o domínio próprio quando o nome estiver registrado. Até lá, segue
   publicando pelo AI Studio (que só dá endereços `.ai.studio`). Domínio próprio exige publicar
   pelo Google Cloud do projeto.
@@ -186,7 +187,7 @@ poder ler os dados das pacientes depois que eles existirem**.
 
 ### Login e permissões
 - O login carrega, em *custom claims* gravadas pelo servidor, a clínica (`clinicaId`) e o
-  papel (`admin` ou `profissional`). As regras do Firestore **e do Storage** conferem a clínica
+  papel (`admin`, `profissional`, `recepcao` ou `financeiro`). As regras do Firestore **e do Storage** conferem a clínica
   pela claim — sem leitura extra de documento, e funcionando no Storage, que não consulta o banco.
 - O dono da plataforma tem a claim `donoDaPlataforma`.
 - As regras (`zulia/firestore.rules`, `zulia/storage.rules`) conferem só a claim (`daClinica(c)`,
@@ -647,3 +648,54 @@ na La Vie com o cartão certo; as fotos abrem pelo bucket novo.
    Vie. Antes disso não: voltar para o `legado` precisa do projeto antigo gravável.
 5. Ligar os scripts de teste ao projeto `venus-jk-testes` (configuração do app web já recebida:
    `1:634656418024:web:9648e332fc3b388225c15d`; a conta do Claude já é Editor lá).
+
+## Funções da equipe e histórico (12/2026)
+
+| | Administradora | Profissional | Recepção | Financeiro |
+|---|---|---|---|---|
+| Agenda e cadastro | sim | sim | sim | só vê |
+| Fichas e relatórios de saúde | sim | sim | não | não |
+| Orçamentos, recibos e documentos | sim | sim | sim | sim |
+| Custos e margem | sim | sim | não | sim |
+| Painel financeiro | sim | não | não | sim |
+| Catálogo e modelos de ficha | sim | sim | só vê | só vê |
+| Equipe, Ajustes e histórico | sim | não | não | não |
+
+- **Onde vale:** `zulia/firestore.rules` e `zulia/storage.rules`. A tabela das telas
+  (`src/utils/funcoes.ts`, `src/utils/telasDaFuncao.ts`) é o espelho: esconde o que a regra
+  recusaria. `scripts/verificar-regras-zulia.ts` confere uma contra a outra. Mudou uma, muda a outra.
+- **Só de tela:** o painel financeiro da profissional. Ela já lê os orçamentos e os custos que o
+  compõem; o que não aparece é a soma da clínica.
+- **Quem é de apoio** (recepção e financeiro) fica em `main_profile.equipeDeApoio`, fora de
+  `professionals`: não atende, não tem coluna na agenda e não vai para o perfil público.
+- **Custo e fotos à parte.** O banco não esconde um campo só, então o que a recepção não vê saiu do
+  documento que ela lê: `stock_costs` (custo do produto e da caixa), `attendance_costs` (custo dos
+  materiais do atendimento) e `patient_photos` (ângulos do antes e depois), sempre com o mesmo id.
+  `src/services/databaseService.ts` separa na gravação e junta na leitura; as telas não mudam.
+- **Histórico** (`audit_log`): quem, quando e o que mudou em cadastro, agenda, orçamento, recibo,
+  ajustes, equipe e exclusão de fichas. Cada registro nasce no mesmo lote da mudança, com o login e a
+  hora conferidos pela regra. Ninguém edita nem apaga; só a admin lê (Ajustes → Histórico). Do
+  cadastro entra o nome do campo, nunca o valor; de ficha de saúde, só que foi enviada ou excluída.
+  Quem escreve é o painel: ele registra o que é feito por ele, e não uma gravação direta no banco.
+- **Trocar a função** vale na hora no painel. Nas regras, o token antigo ainda vale por até 1 hora (o
+  aviso na tela pede para atualizar). Desativar um login derruba na hora.
+
+### Ligar em produção
+`clinicas/{c}.versaoDaBase` diz se o banco da clínica já foi preparado. Sem ela (ou 1), o painel novo
+grava como antes, não oferece as funções novas e não registra histórico: publicar o site antes não
+quebra nada. A ordem:
+
+1. **João** publica o site pelo Google AI Studio.
+2. **Claude** publica as regras: `npm run publicar-regras -- --projeto zulia`. As antigas recusariam
+   as coleções novas, então o script do passo 4 não grava sem elas.
+3. **Claude** roda o ensaio, que só lê: `npx tsx scripts/ligar-funcoes.ts --producao`. Mostra quantos registros
+   seriam movidos e quanto somam, sem nome nem foto.
+4. **Claude** roda `npx tsx scripts/ligar-funcoes.ts --producao --gravar`. Em cada clínica, ele copia, confere os
+   totais, liga, tira os campos antigos e confere de novo. Se a cópia não bater, para antes de ligar.
+   Depois de todas, as clínicas novas já nascem prontas (`plataforma/base`).
+
+Os passos 3 e 4 leem dados: a conta do Claude precisa do papel **Usuário do Cloud Datastore** no
+`zulia-plataforma` durante a janela (ver "Depois", item 2). Os passos 2 a 4 só com o "ok" do João.
+
+**Voltar atrás:** o site e as regras antigos não conhecem as coleções novas. Antes do passo 4, basta
+publicar os antigos. Depois dele, os custos e as fotos teriam de voltar para os documentos.

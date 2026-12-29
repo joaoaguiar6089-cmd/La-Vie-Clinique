@@ -1,3 +1,4 @@
+import { pessoaDoLogin } from '../src/utils/equipe';
 import crypto from 'node:crypto';
 import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 import type {
@@ -29,6 +30,8 @@ import {
 import { mensagemDoLink, montarSnapshotDoLink } from '../src/utils/agendamentoLink';
 import { nomeDosProcedimentos, type DataISO } from '../src/utils/attendances';
 import { assinaturaDoEvento, eventoDoAtendimento, idDoEventoGoogle, type EventoGoogle } from '../src/utils/googleAgenda';
+import { papelValido, type Papel } from '../src/utils/funcoes';
+import { entradaDoAtendimento, entradaDoCadastro, type EntradaDoHistorico } from '../src/utils/historico';
 import { cabeMaisUm, mensagemDoLimite, usoDe } from '../src/utils/planos';
 import {
   limparCamposDaAvaliacao,
@@ -40,6 +43,7 @@ import { montarLinkPublico, resolvePublicBase } from '../src/utils/publicLinks';
 import { duracoesDasLinhas, horariosEmSequencia, membrosDaVisita, visitaComoUmAtendimento } from '../src/utils/visitas';
 import { buildWhatsAppUrl } from '../src/utils/whatsapp';
 import { colecaoDaClinica } from './clinicas';
+import { baseComFuncoes, registroDoHistorico } from './historico';
 
 /**
  * A agenda pelo conector do Claude: ler opções, pacientes e horários, cadastrar paciente, agendar
@@ -155,6 +159,11 @@ export interface BancoDaClinica {
   googleAgenda(): Promise<{ ligado: boolean; contas: Record<string, ContaGoogleAgenda> }>;
   /** O nome da clínica nos links (`clinicas/{c}.endereco`), ou `null` sem nome. */
   endereco?(): Promise<string | null>;
+  /**
+   * A função de agora de quem conectou, do índice da equipe. O acesso do Claude dura semanas e leva
+   * a função do dia em que foi dado; é esta que decide se ele ainda marca horário.
+   */
+  papelAtual?(): Promise<Papel | null>;
 }
 
 /** Tira `undefined` de tudo, também dentro de listas e objetos — como o `cleanForFirestore` do painel. */
@@ -186,13 +195,40 @@ const avaliacaoLida = (dados: Record<string, unknown> | undefined): Procedure =>
 const pacientesGuardadas = new Map<string, { ate: number; lista: Patient[] }>();
 const PACIENTES_VALEM_MS = 60 * 1000;
 
-export function bancoDaClinicaNoFirestore(db: Firestore, clinicaId: string | null): BancoDaClinica {
+/** Quem conectou o Claude: assina, no histórico da clínica, o que ele fizer. */
+export interface QuemConectou {
+  uid: string;
+  email: string | null;
+}
+
+export function bancoDaClinicaNoFirestore(
+  db: Firestore,
+  clinicaId: string | null,
+  quem?: QuemConectou
+): BancoDaClinica {
   const col = (nome: string) => colecaoDaClinica(db, clinicaId, nome);
   const docDaClinica = clinicaId ? db.doc(`clinicas/${clinicaId}`) : null;
   const chaveDoCache = clinicaId || '(legado)';
 
+  /** Os registros do histórico destas mudanças — nenhum enquanto o banco não foi preparado para ele. */
+  const registros = async (
+    entradas: (EntradaDoHistorico | null)[]
+  ): Promise<ReturnType<typeof registroDoHistorico>[]> => {
+    if (!docDaClinica || !clinicaId || !quem) return [];
+    const [clinica, perfil] = await db.getAll(docDaClinica, col('clinic_settings').doc('main_profile'));
+    if (!baseComFuncoes(clinica.data())) return [];
+    const nome = `${pessoaDoLogin(perfil.data(), quem.uid)?.name || quem.email || 'Equipe'} (pelo Claude)`;
+    return entradas
+      .filter((e): e is EntradaDoHistorico => !!e)
+      .map((e) => registroDoHistorico(db, clinicaId, { uid: quem.uid, nome }, e));
+  };
+
   return {
     clinicaId,
+    async papelAtual() {
+      if (!docDaClinica || !quem) return null;
+      return papelValido((await docDaClinica.get()).data()?.equipe?.[quem.uid]);
+    },
     async perfil() {
       const snap = await col('clinic_settings').doc('main_profile').get();
       return snap.exists ? (snap.data() as ClinicProfile) : null;
@@ -248,6 +284,7 @@ export function bancoDaClinicaNoFirestore(db: Firestore, clinicaId: string | nul
       } else {
         // Como `gravarCadastroContado`: no gratuito, o cadastro só nasce se couber, e o contador
         // sobe na mesma gravação. No completo também conta (o uso aparece no painel do dono).
+        const historico = await registros([entradaDoCadastro(null, paciente, { nasceu: true })]);
         await db.runTransaction(async (tx) => {
           const clinica = await tx.get(docDaClinica);
           const plano = clinica.data()?.plano;
@@ -256,13 +293,16 @@ export function bancoDaClinicaNoFirestore(db: Firestore, clinicaId: string | nul
           }
           tx.create(ref, dados);
           tx.update(docDaClinica, { 'uso.clientes': FieldValue.increment(1), 'uso.ultimoCliente': paciente.id });
+          historico.forEach(([doc, entrada]) => tx.set(doc, entrada));
         });
       }
       pacientesGuardadas.delete(chaveDoCache);
     },
-    async criarVisita(registros, link) {
+    async criarVisita(visita, link) {
+      const historico = await registros(visita.map((r) => entradaDoAtendimento(null, r)));
       const lote = db.batch();
-      registros.forEach((r) => lote.create(col('attendances').doc(r.id), limpar(r) as unknown as Record<string, unknown>));
+      historico.forEach(([doc, entrada]) => lote.set(doc, entrada));
+      visita.forEach((r) => lote.create(col('attendances').doc(r.id), limpar(r) as unknown as Record<string, unknown>));
       lote.create(col('appointment_links').doc(link.token), link.dados);
       await lote.commit();
     },

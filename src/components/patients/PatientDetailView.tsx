@@ -70,6 +70,7 @@ import { alvoDoRegistro } from '../../utils/fichasClinicas';
 import { useRecibos } from '../recibos/RecibosContext';
 import { CartaoDeRecibo } from '../recibos/CartaoDeRecibo';
 import { Chip } from '../common/Tinta';
+import { posso } from '../../lib/estadoDaClinica';
 
 interface PatientDetailViewProps {
   patient: Patient;
@@ -202,7 +203,13 @@ export const PatientDetailView: React.FC<PatientDetailViewProps> = ({
   );
 
   const [aba, setAba] = useState<Aba>('resumo');
-  const [filtroFichas, setFiltroFichas] = useState<FiltroDeFichas>('todas');
+  /**
+   * Sem acesso às fichas de saúde, a aba Fichas vira "Atendimentos" (a agenda dela, sem os
+   * relatórios), e Fotos some. Os contadores também: zero anamneses seria mentira, não vazio.
+   */
+  const veSaude = posso('saude');
+  const mexeNaAgenda = posso('agenda');
+  const [filtroFichas, setFiltroFichas] = useState<FiltroDeFichas>(veSaude ? 'todas' : 'acompanhamentos');
   const [filtroFinanceiro, setFiltroFinanceiro] = useState<FiltroDoFinanceiro>('orcamentos');
   const [confirmacao, setConfirmacao] = useState<ConfirmRequest | null>(null);
   const [menuNovoAberto, setMenuNovoAberto] = useState(false);
@@ -250,6 +257,10 @@ export const PatientDetailView: React.FC<PatientDetailViewProps> = ({
       irParaFichas('acompanhamentos');
       onNovoAtendimento();
     } else if (tipo === 'anamnese') {
+      if (!veSaude) {
+        setLinkDaAnamneseAberto(true);
+        return;
+      }
       irParaFichas('anamneses');
       novaAnamnese({});
     } else if (tipo === 'recibo') {
@@ -339,8 +350,8 @@ export const PatientDetailView: React.FC<PatientDetailViewProps> = ({
               .join(' · ')}
           </p>
           <p className="text-label text-muted mt-0.5">
-            {quotes.length} orçamento{quotes.length === 1 ? '' : 's'} · {records.length} anamnese
-            {records.length === 1 ? '' : 's'} · {totalAtendimentos} atendimento
+            {quotes.length} orçamento{quotes.length === 1 ? '' : 's'}
+            {veSaude && ` · ${records.length} anamnese${records.length === 1 ? '' : 's'}`} · {totalAtendimentos} atendimento
             {totalAtendimentos === 1 ? '' : 's'}
           </p>
         </div>
@@ -352,14 +363,14 @@ export const PatientDetailView: React.FC<PatientDetailViewProps> = ({
       <div className="mb-4">
         <PatientPersonalDataCard
           patient={patient}
-          onSalvar={onSalvarPaciente}
+          onSalvar={mexeNaAgenda ? onSalvarPaciente : undefined}
           onJuntar={onJuntarComOutro}
         />
       </div>
 
       {/* As duas ações que valem um toque a partir daqui. Larguras iguais no celular: com a
           paciente na frente, o dedo mira pela posição, não pelo rótulo. */}
-      <div className="grid grid-cols-2 gap-2 mb-5">
+      <div className={`grid gap-2 mb-5 ${mexeNaAgenda ? 'grid-cols-2' : ''}`}>
         <a
           href={whatsAppUrl || undefined}
           target="_blank"
@@ -379,14 +390,14 @@ export const PatientDetailView: React.FC<PatientDetailViewProps> = ({
           <span className="text-body font-semibold">WhatsApp</span>
         </a>
 
-        <button
+        {mexeNaAgenda && <button
           type="button"
           onClick={() => criarNovo('atendimento')}
           className="flex flex-col items-center justify-center gap-1 min-h-[64px] rounded-xl border border-line bg-card text-ink hover:border-brand transition-colors"
         >
           <CalendarPlus className="w-5 h-5 text-brand" />
           <span className="text-body font-semibold">Agendar</span>
-        </button>
+        </button>}
       </div>
 
       {/* "Novo" continua existindo para o que não cabe nas duas ações rápidas — o orçamento
@@ -413,9 +424,18 @@ export const PatientDetailView: React.FC<PatientDetailViewProps> = ({
               [
                 { tipo: 'orcamento' as const, icone: Receipt, rotulo: 'Orçamento' },
                 ...(recibosCtx ? [{ tipo: 'recibo' as const, icone: ReceiptText, rotulo: 'Recibo' }] : []),
-                { tipo: 'anamnese' as const, icone: ClipboardList, rotulo: 'Anamnese' },
-                { tipo: 'avaliacao' as const, icone: ClipboardCheck, rotulo: 'Avaliação (agendar)' },
-                { tipo: 'atendimento' as const, icone: CalendarClock, rotulo: 'Atendimento' },
+                // A recepção manda o link para a cliente preencher; as respostas ela não lê.
+                ...(veSaude
+                  ? [{ tipo: 'anamnese' as const, icone: ClipboardList, rotulo: 'Anamnese' }]
+                  : mexeNaAgenda && templates.length > 0
+                    ? [{ tipo: 'anamnese' as const, icone: ClipboardList, rotulo: 'Enviar anamnese' }]
+                    : []),
+                ...(mexeNaAgenda
+                  ? [
+                      { tipo: 'avaliacao' as const, icone: ClipboardCheck, rotulo: 'Avaliação (agendar)' },
+                      { tipo: 'atendimento' as const, icone: CalendarClock, rotulo: 'Atendimento' },
+                    ]
+                  : []),
               ]
             ).map(({ tipo, icone: Icone, rotulo }) => (
               <button
@@ -444,10 +464,10 @@ export const PatientDetailView: React.FC<PatientDetailViewProps> = ({
               {
                 id: 'fichas' as const,
                 icone: ClipboardList,
-                rotulo: 'Fichas',
+                rotulo: veSaude ? 'Fichas' : 'Atendimentos',
                 total: records.length + totalAtendimentos,
               },
-              { id: 'fotos' as const, icone: Images, rotulo: 'Fotos', total: fotos.length },
+              ...(veSaude ? [{ id: 'fotos' as const, icone: Images, rotulo: 'Fotos', total: fotos.length }] : []),
               {
                 id: 'financeiro' as const,
                 icone: Banknote,
@@ -514,7 +534,7 @@ export const PatientDetailView: React.FC<PatientDetailViewProps> = ({
             irParaFichas('acompanhamentos');
             onAdicionarSessao(plano.id);
           }}
-          antesEDepois={antesEDepois}
+          antesEDepois={veSaude ? antesEDepois : null}
         />
       )}
 
@@ -559,7 +579,7 @@ export const PatientDetailView: React.FC<PatientDetailViewProps> = ({
           filtro em cima. "Todas" mostra as listas uma abaixo da outra, na ordem da jornada. */}
       {aba === 'fichas' && (
         <div className="space-y-5">
-          <FiltrosDaAba
+          {veSaude && <FiltrosDaAba
             rotulo="Tipo de ficha"
             ativo={filtroFichas}
             onSelecionar={setFiltroFichas}
@@ -572,7 +592,7 @@ export const PatientDetailView: React.FC<PatientDetailViewProps> = ({
               { id: 'anamneses', rotulo: 'Anamneses', total: records.length },
               { id: 'acompanhamentos', rotulo: 'Relatórios', total: totalAtendimentos },
             ]}
-          />
+          />}
 
           {(filtroFichas === 'todas' || filtroFichas === 'anamneses') && (
             <section className="space-y-2">

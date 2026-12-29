@@ -50,8 +50,10 @@ interface PatientsListViewProps {
   onFiltro: (filtro: FiltroDaLista) => void;
   onAbrirPaciente: (patientId: string) => void;
   /** `nomeInicial` pré-preenche o nome no cadastro — usado quando a busca não achou ninguém. */
-  onNovoPaciente: (nomeInicial?: string) => void;
-  onExcluirPaciente: (linha: LinhaDePaciente) => void;
+  /** Ausente para quem só vê o cadastro. */
+  onNovoPaciente?: (nomeInicial?: string) => void;
+  /** Ausente para quem não alcança as fichas de saúde — e aí o Arquivo também não aparece. */
+  onExcluirPaciente?: (linha: LinhaDePaciente) => void;
   /** Quem foi excluída tendo documentos — o filtro "📁 Arquivo". */
   arquivadas: Patient[];
   arquivadasCarregando: boolean;
@@ -64,7 +66,7 @@ interface PatientsListViewProps {
   totalRepetidos: number;
   onVerRepetidos: () => void;
   /** "Juntar com outro cadastro", do "…" da linha. */
-  onJuntarPaciente: (linha: LinhaDePaciente) => void;
+  onJuntarPaciente?: (linha: LinhaDePaciente) => void;
 }
 
 /**
@@ -165,10 +167,12 @@ export const PatientsListView: React.FC<PatientsListViewProps> = ({
       <TituloDaTela
         titulo="Pacientes"
         acao={
-          <BotaoPilula icone={UserPlus} onClick={() => onNovoPaciente()}>
-            <span className="sm:hidden">Nova</span>
-            <span className="hidden sm:inline">Nova paciente</span>
-          </BotaoPilula>
+          onNovoPaciente && (
+            <BotaoPilula icone={UserPlus} onClick={() => onNovoPaciente()}>
+              <span className="sm:hidden">Nova</span>
+              <span className="hidden sm:inline">Nova paciente</span>
+            </BotaoPilula>
+          )
         }
       />
 
@@ -239,7 +243,7 @@ export const PatientsListView: React.FC<PatientsListViewProps> = ({
       {/* O filtro. Quebra linha no celular estreito em vez de deslizar: um chip escondido pela
           borda é um filtro que ninguém acha — o Arquivo, o último, seria o primeiro a sumir. */}
       <div role="group" aria-label="Filtrar pacientes" className="flex flex-wrap gap-2">
-        {FILTROS.map((f) => (
+        {FILTROS.filter((f) => f.id !== 'arquivo' || onExcluirPaciente).map((f) => (
           <Chip key={f.id} ativo={filtro === f.id} onClick={() => onFiltro(f.id)} title={f.titulo}>
             <span className="sm:hidden">{f.curto}</span>
             <span className="hidden sm:inline">{f.rotulo}</span>
@@ -307,7 +311,9 @@ export const PatientsListView: React.FC<PatientsListViewProps> = ({
             <Users className="w-8 h-8 text-ink-soft mx-auto mb-3" />
             <p className="text-[14px] text-ink-soft">
               {linhas.length === 0
-                ? 'Nenhum paciente cadastrado ainda. Use "Nova paciente" acima — ou eles entram aqui sozinhos ao preencher a primeira anamnese.'
+                ? onNovoPaciente
+                  ? 'Nenhum paciente cadastrado ainda. Use "Nova paciente" acima — ou eles entram aqui sozinhos ao preencher a primeira anamnese.'
+                  : 'Nenhum paciente cadastrado ainda.'
                 : busca.trim()
                 ? 'Nenhum paciente encontrado com essa busca.'
                 : comAgendamento
@@ -323,7 +329,7 @@ export const PatientsListView: React.FC<PatientsListViewProps> = ({
 
             {/* Buscar e não achar é justamente quando se descobre que o paciente ainda não existe —
                 o nome procurado já vai preenchido no cadastro. */}
-            {linhas.length > 0 && !!busca.trim() && (
+            {onNovoPaciente && linhas.length > 0 && !!busca.trim() && (
               <button
                 type="button"
                 onClick={() => onNovoPaciente(busca.trim())}
@@ -347,20 +353,24 @@ export const PatientsListView: React.FC<PatientsListViewProps> = ({
                   onClick: () => window.open(whatsAppUrl, '_blank', 'noopener,noreferrer'),
                 });
               }
-              acoes.push({
-                rotulo: 'Juntar com outro cadastro',
-                icone: Merge,
-                descricao: 'Quando ela tem dois cadastros',
-                onClick: () => onJuntarPaciente(linha),
-              });
-              // Excluir sempre aparece — com ou sem cadastro. Quem tem documentos vai, com eles, para
-              // o arquivo; o aviso diz qual dos dois vai acontecer antes de acontecer.
-              acoes.push({
-                rotulo: 'Excluir paciente',
-                icone: Trash2,
-                tom: 'perigo',
-                onClick: () => onExcluirPaciente(linha),
-              });
+              if (onJuntarPaciente) {
+                acoes.push({
+                  rotulo: 'Juntar com outro cadastro',
+                  icone: Merge,
+                  descricao: 'Quando ela tem dois cadastros',
+                  onClick: () => onJuntarPaciente(linha),
+                });
+              }
+              // Com ou sem cadastro. Quem tem documentos vai, com eles, para o arquivo; o aviso diz
+              // qual dos dois vai acontecer antes de acontecer.
+              if (onExcluirPaciente) {
+                acoes.push({
+                  rotulo: 'Excluir paciente',
+                  icone: Trash2,
+                  tom: 'perigo',
+                  onClick: () => onExcluirPaciente(linha),
+                });
+              }
 
               // A legenda muda com o filtro: cada recorte mostra o que fez a linha entrar nele.
               const agendamento = comAgendamento ? linha.proximoAgendamento : undefined;
@@ -422,12 +432,14 @@ export const PatientsListView: React.FC<PatientsListViewProps> = ({
                     )}
                   </button>
 
-                  <MenuDeAcoes
-                    tom="discreto"
-                    acoes={acoes}
-                    rotulo={`Mais ações para ${linha.nome}`}
-                    titulo={linha.nome}
-                  />
+                  {acoes.length > 0 && (
+                    <MenuDeAcoes
+                      tom="discreto"
+                      acoes={acoes}
+                      rotulo={`Mais ações para ${linha.nome}`}
+                      titulo={linha.nome}
+                    />
+                  )}
                 </li>
               );
             })}

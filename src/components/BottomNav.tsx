@@ -25,6 +25,8 @@ import { BottomSheet, ItemDaFolha } from './common/BottomSheet';
 import { Avatar } from './common/Tinta';
 import { useTravarRolagem, useVoltarFecha } from '../hooks/useVoltarFecha';
 import { ehAbaDasFichas } from '../utils/abasDasFichas';
+import type { AcaoDeCriacao } from '../utils/telasDaFuncao';
+import { posso, possoAbrir, possoCriar } from '../lib/estadoDaClinica';
 
 /**
  * A navegação do celular.
@@ -40,13 +42,7 @@ import { ehAbaDasFichas } from '../utils/abasDasFichas';
  * Acima de 640px esta barra não existe — lá o trilho lateral manda.
  */
 
-export type AcaoDeCriacao =
-  | 'agendamento'
-  | 'paciente'
-  | 'orcamento'
-  | 'anamnese'
-  | 'avaliacao'
-  | 'relatorio';
+export type { AcaoDeCriacao };
 
 interface BottomNavProps {
   currentView: AppView;
@@ -181,11 +177,12 @@ const PainelMais: React.FC<{
     acao();
   };
 
-  const links: { titulo: string; icone: React.ElementType; ativo?: boolean; onClick: () => void }[] = [
+  const todos: { titulo: string; icone: React.ElementType; ativo?: boolean; aparece?: boolean; onClick: () => void }[] = [
     {
       titulo: 'Anamneses',
       icone: ClipboardList,
       ativo: currentView === 'anamnesis',
+      aparece: possoAbrir('anamnesis'),
       onClick: () => ir('anamnesis'),
     },
     // O relatório é o registro de cada atendimento, inclusive o da Avaliação.
@@ -193,11 +190,12 @@ const PainelMais: React.FC<{
       titulo: 'Relatórios / Atendimentos',
       icone: NotebookPen,
       ativo: currentView === 'acompanhamento',
+      aparece: possoAbrir('acompanhamento'),
       onClick: () => ir('acompanhamento'),
     },
-    // Para todas, e abre nos orçamentos. A administradora tem também o painel.
+    // Para toda a equipe, e abre nos orçamentos. O painel é de quem a função alcança.
     {
-      titulo: 'Financeiro',
+      titulo: posso('custos') ? 'Financeiro' : 'Orçamentos e recibos',
       icone: Wallet,
       ativo: currentView === 'financeiro' || currentView === 'quotes',
       onClick: () => ir('quotes'),
@@ -208,7 +206,13 @@ const PainelMais: React.FC<{
       ativo: currentView === 'procedures',
       onClick: () => ir('procedures'),
     },
-    { titulo: 'Estoque', icone: Package, ativo: currentView === 'estoque', onClick: () => ir('estoque') },
+    {
+      titulo: 'Estoque',
+      icone: Package,
+      ativo: currentView === 'estoque',
+      aparece: possoAbrir('estoque'),
+      onClick: () => ir('estoque'),
+    },
     { titulo: 'Compartilhar catálogo', icone: Share2, onClick: fecharE(onOpenExport) },
     {
       titulo: 'Configurações',
@@ -217,6 +221,7 @@ const PainelMais: React.FC<{
       onClick: fecharE(onOpenSettings),
     },
   ];
+  const links = todos.filter((link) => link.aparece !== false);
 
   return (
     <div
@@ -239,7 +244,7 @@ const PainelMais: React.FC<{
         </div>
 
         <ul className="mt-4 mb-6">
-          {links.map((link, i) => (
+          {links.map(({ aparece: _, ...link }, i) => (
             <LinhaDoMais key={link.titulo} {...link} ordem={i} />
           ))}
         </ul>
@@ -267,6 +272,20 @@ const PainelMais: React.FC<{
     </div>
   );
 };
+
+const O_QUE_SE_CRIA: { acao: AcaoDeCriacao; icone: React.ElementType; rotulo: string; descricao: string }[] = [
+  { acao: 'agendamento', icone: CalendarPlus, rotulo: 'Novo agendamento', descricao: 'Marcar um horário na agenda' },
+  { acao: 'paciente', icone: UserPlus, rotulo: 'Nova paciente', descricao: 'Cadastrar uma paciente' },
+  { acao: 'orcamento', icone: FilePlus2, rotulo: 'Novo orçamento', descricao: 'Montar um orçamento' },
+  { acao: 'anamnese', icone: ClipboardList, rotulo: 'Nova ficha de anamnese', descricao: 'Preencher uma anamnese' },
+  {
+    acao: 'avaliacao',
+    icone: ClipboardCheck,
+    rotulo: 'Agendar avaliação',
+    descricao: 'Um atendimento do procedimento Avaliação',
+  },
+  { acao: 'relatorio', icone: NotebookPen, rotulo: 'Novo relatório', descricao: 'Depois do atendimento' },
+];
 
 export const BottomNav: React.FC<BottomNavProps> = ({
   currentView,
@@ -355,42 +374,9 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         onFechar={() => setCriarAberto(false)}
         titulo="Criar"
       >
-        <ItemDaFolha
-          icone={CalendarPlus}
-          rotulo="Novo agendamento"
-          descricao="Marcar um horário na agenda"
-          onClick={() => criar('agendamento')}
-        />
-        <ItemDaFolha
-          icone={UserPlus}
-          rotulo="Nova paciente"
-          descricao="Cadastrar uma paciente"
-          onClick={() => criar('paciente')}
-        />
-        <ItemDaFolha
-          icone={FilePlus2}
-          rotulo="Novo orçamento"
-          descricao="Montar um orçamento"
-          onClick={() => criar('orcamento')}
-        />
-        <ItemDaFolha
-          icone={ClipboardList}
-          rotulo="Nova ficha de anamnese"
-          descricao="Preencher uma anamnese"
-          onClick={() => criar('anamnese')}
-        />
-        <ItemDaFolha
-          icone={ClipboardCheck}
-          rotulo="Agendar avaliação"
-          descricao="Um atendimento do procedimento Avaliação"
-          onClick={() => criar('avaliacao')}
-        />
-        <ItemDaFolha
-          icone={NotebookPen}
-          rotulo="Novo relatório"
-          descricao="Depois do atendimento"
-          onClick={() => criar('relatorio')}
-        />
+        {O_QUE_SE_CRIA.filter((item) => possoCriar(item.acao)).map(({ acao, ...item }) => (
+          <ItemDaFolha key={acao} {...item} onClick={() => criar(acao)} />
+        ))}
       </BottomSheet>
 
       <PainelMais

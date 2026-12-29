@@ -35,3 +35,23 @@ export function paraArray<T>(valor: unknown): T[] {
   }
   return [];
 }
+
+/**
+ * O mesmo valor com as chaves em ordem e sem campos vazios. O banco devolve um mapa numa ordem de
+ * chaves que não é a do formulário: comparar os dois sem isto acusaria mudança onde não houve.
+ */
+export function emOrdem(valor: unknown): unknown {
+  if (Array.isArray(valor)) return valor.map(emOrdem);
+  if (valor && typeof valor === 'object') {
+    return Object.fromEntries(
+      Object.entries(valor as Record<string, unknown>)
+        .filter(([, v]) => v !== undefined && v !== null)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([k, v]) => [k, emOrdem(v)])
+    );
+  }
+  return valor;
+}
+
+export const mesmoConteudo = (a: unknown, b: unknown): boolean =>
+  JSON.stringify(emOrdem(a)) === JSON.stringify(emOrdem(b));

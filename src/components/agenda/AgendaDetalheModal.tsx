@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { Attendance, ClinicProfile, Patient, Procedure } from '../../types';
+import { posso } from '../../lib/estadoDaClinica';
 import {
   contatoDoAtendimento,
   dataExtensa,
@@ -103,6 +104,8 @@ export const AgendaDetalheModal: React.FC<AgendaDetalheModalProps> = ({
   const duracao = duracaoDoAtendimento(atendimento, catalogo);
   const contato = contatoDoAtendimento(atendimento, pacientes);
   const pendente = ehPendente(atendimento);
+  /** Quem só vê a agenda (o financeiro) abre o detalhe sem as ações. */
+  const podeMexer = posso('agenda');
   const confirmado = ehConfirmado(atendimento);
   /**
    * A cliente já disse, pelo link, que não vem. "Faltou" deixa de ser oferecido: ela avisou, então
@@ -258,7 +261,7 @@ export const AgendaDetalheModal: React.FC<AgendaDetalheModalProps> = ({
                   “{pedido.mensagem}”
                 </p>
               )}
-              <div className="grid grid-cols-2 gap-2">
+              {podeMexer && <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => onAprovarPedido(atendimento)}
@@ -275,7 +278,7 @@ export const AgendaDetalheModal: React.FC<AgendaDetalheModalProps> = ({
                   <X className="w-4 h-4" />
                   Recusar
                 </button>
-              </div>
+              </div>}
             </div>
           )}
 
@@ -294,7 +297,7 @@ export const AgendaDetalheModal: React.FC<AgendaDetalheModalProps> = ({
               resposta volta sozinha para cá. Enviar **não grava** "confirmado": seria registrar
               uma pergunta como se fosse resposta. O "Marcar como confirmado" fica para quando ela
               responde por outro caminho. */}
-          {pendente && (
+          {pendente && podeMexer && (
             <div className="space-y-2">
               {temWhatsApp(contato) ? (
                 <button
@@ -373,7 +376,7 @@ export const AgendaDetalheModal: React.FC<AgendaDetalheModalProps> = ({
 
           {/* Depois que a visita aconteceu: o registro dela, com os materiais usados dentro. Verde =
               preenchido. Sem custo aqui — ele fica no Financeiro. */}
-          {acompanhamentoVisivel(atendimento) && (
+          {acompanhamentoVisivel(atendimento) && posso('saude') && (
             <button
               type="button"
               onClick={() => onAcompanhamento(atendimento)}
@@ -389,7 +392,7 @@ export const AgendaDetalheModal: React.FC<AgendaDetalheModalProps> = ({
           )}
 
           {/* Os três desfechos, só enquanto houver o que resolver. */}
-          {pendente && (
+          {pendente && podeMexer && (
             <div className={`grid gap-2 ${avisouAusencia ? 'grid-cols-2' : 'grid-cols-3'}`}>
               <button
                 type="button"
@@ -421,7 +424,7 @@ export const AgendaDetalheModal: React.FC<AgendaDetalheModalProps> = ({
           )}
         </div>
 
-        <div className="px-6 py-4 bg-white/50 border-t border-white/70 flex items-center justify-between gap-3">
+        {podeMexer && <div className="px-6 py-4 bg-white/50 border-t border-white/70 flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => onExcluir(atendimento)}
@@ -438,7 +441,7 @@ export const AgendaDetalheModal: React.FC<AgendaDetalheModalProps> = ({
             <Pencil className="w-4 h-4" />
             Editar
           </button>
-        </div>
+        </div>}
       </div>
     </div>
   );

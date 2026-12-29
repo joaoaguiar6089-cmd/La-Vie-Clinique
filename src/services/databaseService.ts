@@ -19,8 +19,10 @@ import {
   writeBatch,
   runTransaction,
   arrayUnion,
-  QuerySnapshot,
+  type QuerySnapshot,
+  type Query,
   type DocumentReference,
+  type Transaction,
   type WriteBatch,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
@@ -29,6 +31,24 @@ import { colecao as colecaoDaClinica, documento as documentoDaClinica, documento
 import { cabeMaisUm, ErroDeLimiteDoPlano, usoDe, type UsoDaClinica } from '../utils/planos';
 import { subscribeShared } from './sharedSubscription';
 import { removerDoGoogleAgenda } from './googleAgenda';
+import { comoEstava, registrarNoHistorico } from './historico';
+import {
+  entradaDaConfirmacao,
+  entradaDaEdicaoDoOrcamento,
+  entradaDaEdicaoDoRecibo,
+  entradaDaExclusaoDaFicha,
+  entradaDaExclusaoDoAtendimento,
+  entradaDaRemarcacao,
+  entradaDaRespostaDaCliente,
+  entradaDaSubstituicao,
+  entradaDoAtendimento,
+  entradaDoCadastro,
+  entradaDoComprovante,
+  entradaDoDesfechoDoOrcamento,
+  entradaDoOrcamento,
+  entradaDoRecibo,
+  entradaDosAjustes,
+} from '../utils/historico';
 import {
   Procedure,
   ClinicProfile,
@@ -78,13 +98,20 @@ import { normalizarLote, normalizarPedido, planejarBaixa } from '../utils/lotes'
 import { SAMPLE_PROCEDURES, DEFAULT_CLINIC_PROFILE } from '../data/initialData';
 import { PROCEDIMENTOS_DE_EXEMPLO } from '../data/exemplosZulia';
 import { ehZulia } from '../lib/projetoFirebase';
-import { definirClinicaAtual } from '../lib/estadoDaClinica';
+import {
+  baseComFuncoes,
+  definirClinicaAtual,
+  definirPapelAtual,
+  definirVersaoDaBase,
+  posso,
+} from '../lib/estadoDaClinica';
 import { downscaleDataUrl, estimateFirestoreDocBytes, FIRESTORE_DOC_SAFE_BYTES } from '../utils/imageCompressor';
 import { subirImagem, subirImagemOuManter } from './imageStorage';
 import { isLaserCategory } from '../utils/templateMatching';
 import { fotosDaSessao, MIGRACAO_AVALIACAO, planejarMigracao } from '../utils/evaluations';
-import { paraArray } from '../utils/firestoreShapes';
+import { mesmoConteudo, paraArray } from '../utils/firestoreShapes';
 import { ehDaEquipe, uidsDaEquipe } from '../utils/equipe';
+import type { Papel, Permissao } from '../utils/funcoes';
 import { nomeDosProcedimentos } from '../utils/attendances';
 import {
   efeitoDaResposta,
@@ -201,6 +228,14 @@ const COST_SIMULATIONS_COLLECTION = 'cost_simulations';
 const STOCK_LOTS_COLLECTION = 'stock_lots';
 const STOCK_TYPES_COLLECTION = 'stock_types';
 const PURCHASE_ORDERS_COLLECTION = 'purchase_orders';
+
+// O que nem toda função da equipe pode ver mora fora do documento que todas leem: o banco não
+// esconde um campo só. Com a base preparada (`baseComFuncoes`), o custo sai do produto e do
+// atendimento, e as fotos de antes e depois saem do cadastro — cada um para um documento com o
+// mesmo id. Aqui se separa na gravação e se junta na leitura: as telas veem os tipos de sempre.
+const STOCK_COSTS_COLLECTION = 'stock_costs';
+const ATTENDANCE_COSTS_COLLECTION = 'attendance_costs';
+const PATIENT_PHOTOS_COLLECTION = 'patient_photos';
 
 /** As coleções de cada tipo de ficha clínica. Ver `utils/fichasClinicas.ts`. */
 const COLECOES_DA_FICHA: Record<
@@ -389,14 +424,22 @@ async function gravarCadastroContado(
   {
     confirmar = (g) => g,
     novo = false,
+    acompanhar,
   }: {
     confirmar?: <T>(gravacao: Promise<T>) => Promise<T>;
     /** Quem chamou acabou de criar o id: o cadastro não pode existir no servidor. */
     novo?: boolean;
+    /** O que vai no mesmo lote do cadastro (o histórico, as fotos), sabendo se ele nasceu agora. */
+    acompanhar?: (lote: WriteBatch, nasceu: boolean) => void;
   } = {}
 ): Promise<void> {
   const ref = documentoDaClinica(colecao, id);
-  const gravarSo = () => confirmar(setDoc(ref, dados, { merge: true }));
+  const gravarSo = (nasceu = false) => {
+    const lote = writeBatch(db);
+    lote.set(ref, dados, { merge: true });
+    acompanhar?.(lote, nasceu);
+    return confirmar(lote.commit());
+  };
   if (!documentoDaPlataforma()) return gravarSo();
   // Uma tentativa anterior que não chegou ao servidor deixa o cadastro no cache: aí é edição.
   if (await estaNoCache(ref)) return gravarSo();
@@ -409,11 +452,12 @@ async function gravarCadastroContado(
   if (existe === null && completo) return gravarSo();
   const lote = writeBatch(db);
   await criarContado(lote, colecao, id, dados, situacao);
+  acompanhar?.(lote, true);
   try {
     await confirmar(lote.commit());
   } catch (erro) {
     if (codigoDoErro(erro) !== 'permission-denied') throw erro;
-    if (completo) return gravarSo();
+    if (completo) return gravarSo(true);
     // No gratuito, a recusa é o limite (outro aparelho criou ao mesmo tempo, por exemplo).
     throw new ErroDeLimiteDoPlano(CONTADORES[colecao].contador);
   }
@@ -446,18 +490,89 @@ function excluirContado(lote: WriteBatch, colecao: ColecaoContada, id: string): 
 async function excluirCadastroContado(
   colecao: ColecaoContada,
   id: string,
-  confirmar: <T>(gravacao: Promise<T>) => Promise<T> = (g) => g
+  confirmar: <T>(gravacao: Promise<T>) => Promise<T> = (g) => g,
+  /** O que vai no mesmo lote da exclusão (o histórico, as fotos). */
+  acompanhar?: (lote: WriteBatch) => void
 ): Promise<void> {
   const ref = documentoDaClinica(colecao, id);
-  if (!documentoDaPlataforma()) return void (await confirmar(deleteDoc(ref)));
+  const excluirSo = async () => {
+    const so = writeBatch(db);
+    so.delete(ref);
+    acompanhar?.(so);
+    await confirmar(so.commit());
+  };
+  if (!documentoDaPlataforma()) return excluirSo();
   const lote = writeBatch(db);
   excluirContado(lote, colecao, id);
+  acompanhar?.(lote);
   try {
     await confirmar(lote.commit());
   } catch (erro) {
     if (codigoDoErro(erro) !== 'permission-denied') throw erro;
-    await confirmar(deleteDoc(ref));
+    await excluirSo();
   }
+}
+
+/**
+ * A assinatura de uma coleção que a função do login não alcança: responde vazio e não pergunta ao
+ * banco, que recusaria. Devolve `null` quando ele alcança — e aí a assinatura de verdade começa.
+ */
+const semAcesso = <T,>(permissao: Permissao, onUpdate: (vazio: T[]) => void): (() => void) | null => {
+  if (posso(permissao)) return null;
+  onUpdate([]);
+  return () => {};
+};
+
+/** Os documentos de uma coleção, por id. */
+type DocumentosPorId = Map<string, Record<string, unknown>>;
+
+const porId = (snapshot: QuerySnapshot): DocumentosPorId => {
+  const mapa: DocumentosPorId = new Map();
+  snapshot.forEach((d) => mapa.set(d.id, d.data() as Record<string, unknown>));
+  return mapa;
+};
+
+const SEM_COMPLEMENTO: DocumentosPorId = new Map();
+
+/**
+ * Assina uma consulta junto com a coleção que guarda a parte reservada dela (custo, fotos). Só
+ * entrega depois que as duas chegaram: um produto que aparecesse antes do custo seria salvo com
+ * custo zero. Quem não alcança a parte reservada (`complemento` nulo) recebe o mapa vazio na hora.
+ */
+function assinarComComplemento(
+  consulta: Query,
+  complemento: string | null,
+  aoMudar: (snapshot: QuerySnapshot, complementos: DocumentosPorId) => void,
+  aoFalhar: (erro: Error) => void
+): () => void {
+  let principal: QuerySnapshot | null = null;
+  let complementos: DocumentosPorId | null = complemento ? null : SEM_COMPLEMENTO;
+  const entregar = () => {
+    if (principal && complementos) aoMudar(principal, complementos);
+  };
+  const paradas = [
+    onSnapshot(
+      consulta,
+      (snapshot) => {
+        principal = snapshot;
+        entregar();
+      },
+      aoFalhar
+    ),
+  ];
+  if (complemento) {
+    paradas.push(
+      onSnapshot(
+        colecaoDaClinica(complemento),
+        (snapshot) => {
+          complementos = porId(snapshot);
+          entregar();
+        },
+        aoFalhar
+      )
+    );
+  }
+  return () => paradas.forEach((parar) => parar());
 }
 
 async function comConfirmacaoDoServidor<T>(gravacao: Promise<T>, oQue: string): Promise<T> {
@@ -854,6 +969,27 @@ export function subscribeToProcedures(
 /** O que o painel pode fazer com o login atual — ver `conferirAcessoAoPainel`. */
 export type AcessoAoPainel = 'verificando' | 'liberado' | 'negado' | 'indisponivel';
 
+const VERSAO_DA_BASE_KEY = 'lavie:versao-da-base:v1';
+
+/**
+ * Descobre se o banco desta clínica já foi preparado (`versaoDaBase`), antes de qualquer leitura:
+ * dela depende onde o custo mora e se há histórico. A versão só sobe, então o aparelho que já a
+ * viu preparada não pergunta de novo — e o painel abre sem mais uma ida ao servidor.
+ */
+async function prepararVersaoDaBase(): Promise<void> {
+  const lembrada = Number(lerLocal(VERSAO_DA_BASE_KEY)) || 1;
+  definirVersaoDaBase(lembrada);
+  const clinica = documentoDaPlataforma();
+  if (baseComFuncoes() || !clinica) return;
+  try {
+    const versao = (await getDoc(clinica)).data()?.versaoDaBase;
+    definirVersaoDaBase(versao);
+    if (baseComFuncoes()) gravarLocal(VERSAO_DA_BASE_KEY, String(versao));
+  } catch (e) {
+    console.warn('Não foi possível ler a versão da base da clínica:', e);
+  }
+}
+
 /**
  * O login `uid` pode abrir o painel? Só quem está na lista de profissionais da clínica.
  *
@@ -869,12 +1005,14 @@ export type AcessoAoPainel = 'verificando' | 'liberado' | 'negado' | 'indisponiv
  */
 export async function conferirAcessoAoPainel(
   uid: string,
-  plataforma?: { clinicaId: string | null } | null
+  plataforma?: { clinicaId: string | null; papel: Papel | null } | null
 ): Promise<AcessoAoPainel> {
   if (ehZulia) {
     if (!plataforma) return 'indisponivel';
     if (!plataforma.clinicaId) return 'negado';
     definirClinicaAtual(plataforma.clinicaId);
+    definirPapelAtual(plataforma.papel);
+    await prepararVersaoDaBase();
     return 'liberado';
   }
   try {
@@ -1224,7 +1362,11 @@ export async function saveClinicProfileToDb(profile: ClinicProfile): Promise<Cli
     );
   }
 
-  await setDoc(clinicRef, dataToSave, { merge: true });
+  const antes = await comoEstava<ClinicProfile>(clinicRef);
+  const lote = writeBatch(db);
+  lote.set(clinicRef, dataToSave, { merge: true });
+  if (antes) registrarNoHistorico(lote, entradaDosAjustes(antes, comImagensNoStorage));
+  await lote.commit();
 
   try {
     await publicarEspelhoPublicoSeMudou(comImagensNoStorage);
@@ -1883,6 +2025,42 @@ export async function deleteAnamnesisTemplate(templateId: string): Promise<void>
   await deleteDoc(docRef);
 }
 
+/** A coleção das fotos de antes e depois, para quem a alcança. `null`: não há o que juntar. */
+const fotosDasPacientesAParte = (): string | null =>
+  baseComFuncoes() && posso('saude') ? PATIENT_PHOTOS_COLLECTION : null;
+
+/** As fotos como estão no banco: a gravação do cadastro só toca nelas quando mudaram. */
+let fotosNoBanco: DocumentosPorId = SEM_COMPLEMENTO;
+
+const pacienteComFotos = (paciente: Patient, fotos: DocumentosPorId): Patient => {
+  const angulos = fotos.get(paciente.id)?.angulosAntesDepois as Patient['angulosAntesDepois'];
+  return angulos ? { ...paciente, angulosAntesDepois: angulos } : paciente;
+};
+
+/**
+ * O cadastro como ele vai para `patients` e, se mudaram, os ângulos que vão para `patient_photos`.
+ * Na base antiga, tudo continua junto no cadastro.
+ */
+function separarFotos(patient: Patient): { cadastro: Patient; angulos?: Patient['angulosAntesDepois'] } {
+  if (!baseComFuncoes()) return { cadastro: patient };
+  const { angulosAntesDepois, ...cadastro } = patient;
+  if (!posso('saude') || !angulosAntesDepois) return { cadastro };
+  const guardados = fotosNoBanco.get(patient.id)?.angulosAntesDepois;
+  return mesmoConteudo(angulosAntesDepois, guardados ?? []) ? { cadastro } : { cadastro, angulos: angulosAntesDepois };
+}
+
+const fotosRef = (pacienteId: string) => documentoDaClinica(PATIENT_PHOTOS_COLLECTION, pacienteId);
+
+const gravarFotos = (lote: WriteBatch, pacienteId: string, angulos: NonNullable<Patient['angulosAntesDepois']>) => {
+  if (angulos.length === 0) lote.delete(fotosRef(pacienteId));
+  else {
+    lote.set(
+      fotosRef(pacienteId),
+      cleanForFirestore({ angulosAntesDepois: angulos, updatedAt: new Date().toISOString() })
+    );
+  }
+};
+
 /**
  * Subscribe to Patients collection
  */
@@ -1890,13 +2068,14 @@ function subscribeToPatientsDireto(
   onUpdate: (patients: Patient[]) => void,
   onError?: (err: Error) => void
 ) {
-  const colRef = colecaoDaClinica(PATIENTS_COLLECTION);
-  return onSnapshot(
-    colRef,
-    (snapshot) => {
+  return assinarComComplemento(
+    colecaoDaClinica(PATIENTS_COLLECTION),
+    fotosDasPacientesAParte(),
+    (snapshot, fotos) => {
+      if (baseComFuncoes()) fotosNoBanco = fotos;
       const items: Patient[] = [];
       snapshot.forEach((docSnap) => {
-        const patient = { ...(docSnap.data() as Patient), id: docSnap.id };
+        const patient = pacienteComFotos({ ...(docSnap.data() as Patient), id: docSnap.id }, fotos);
         // O cadastro juntado a outro é só um redirecionamento — ver `Patient.juntadoA`. O
         // arquivado só aparece no filtro Arquivo, por `subscribeToPacientesArquivadas`.
         if (!patient.juntadoA && !patient.arquivadoEm) items.push(patient);
@@ -1944,14 +2123,22 @@ export interface OpcoesDoCadastro {
  * para a nova tentativa cair no mesmo cadastro em vez de criar outro.
  */
 export async function savePatient(patient: Patient, { novo = false }: OpcoesDoCadastro = {}): Promise<void> {
+  const { cadastro, angulos } = separarFotos(patient);
   const dataToSave = cleanForFirestore({
-    ...patient,
+    ...cadastro,
     updatedAt: new Date().toISOString(),
   });
+  const antes = await comoEstava<Patient>(documentoDaClinica(PATIENTS_COLLECTION, patient.id));
   // Cadastro novo sobe o contador de clientes da clínica (limite do plano gratuito): ver
   // `gravarCadastroContado`. Lança `ErroDeLimiteDoPlano` quando não cabe.
   await comConfirmacaoDoServidor(
-    gravarCadastroContado('patients', patient.id, dataToSave, { novo }),
+    gravarCadastroContado('patients', patient.id, dataToSave, {
+      novo,
+      acompanhar: (lote, nasceu) => {
+        if (angulos) gravarFotos(lote, patient.id, angulos);
+        registrarNoHistorico(lote, entradaDoCadastro(antes, patient, { nasceu, fotos: !!angulos }));
+      },
+    }),
     'do cadastro'
   );
 }
@@ -1960,7 +2147,18 @@ export async function savePatient(patient: Patient, { novo = false }: OpcoesDoCa
  * Delete a Patient
  */
 export async function deletePatient(patientId: string): Promise<void> {
-  await excluirCadastroContado('patients', patientId);
+  const antes = await comoEstava<Patient>(documentoDaClinica(PATIENTS_COLLECTION, patientId));
+  await excluirCadastroContado('patients', patientId, undefined, (lote) => {
+    if (baseComFuncoes()) lote.delete(fotosRef(patientId));
+    registrarNoHistorico(lote, {
+      area: 'cadastro',
+      acao: 'excluiu',
+      alvoId: patientId,
+      alvoNome: antes?.nome,
+      pacienteId: patientId,
+      resumo: `Excluiu o cadastro de ${antes?.nome || 'uma cliente'}`,
+    });
+  });
 }
 
 // ==========================================
@@ -2039,18 +2237,29 @@ export async function gravarJuncaoDePacientes({
   for (let i = 0; i < atualizacoes.length; i += GRAVACOES_POR_LOTE) {
     lotes.push(atualizacoes.slice(i, i + GRAVACOES_POR_LOTE));
   }
-  // O último lote leva o cadastro e o redirecionamento: duas vagas a mais.
-  if (lotes.length === 0 || lotes[lotes.length - 1].length > GRAVACOES_POR_LOTE - 2) lotes.push([]);
+  // O último lote leva o cadastro, o redirecionamento, as fotos e o histórico: cinco vagas a mais.
+  if (lotes.length === 0 || lotes[lotes.length - 1].length > GRAVACOES_POR_LOTE - 5) lotes.push([]);
 
   for (let i = 0; i < lotes.length; i++) {
     const batch = writeBatch(db);
     lotes[i].forEach((a) => batch.update(documentoDaClinica(COLECOES_DA_PACIENTE[a.colecao], a.id), a.dados));
     if (i === lotes.length - 1) {
+      const { cadastro, angulos } = separarFotos(final);
       batch.set(
         documentoDaClinica(PATIENTS_COLLECTION, final.id),
-        cleanForFirestore({ ...final, updatedAt: agora }),
+        cleanForFirestore({ ...cadastro, updatedAt: agora }),
         { merge: true }
       );
+      if (angulos) gravarFotos(batch, final.id, angulos);
+      if (saiu && baseComFuncoes()) batch.delete(fotosRef(saiu.id));
+      registrarNoHistorico(batch, {
+        area: 'cadastro',
+        acao: 'juntou',
+        alvoId: final.id,
+        alvoNome: final.nome,
+        pacienteId: final.id,
+        resumo: `Juntou os cadastros repetidos de ${final.nome} (${atualizacoes.length} documento${atualizacoes.length === 1 ? '' : 's'} passaram para um só)`,
+      });
       if (saiu) {
         // Sem `merge`: os dados pessoais do que saiu não ficam para trás num documento público.
         batch.set(documentoDaClinica(PATIENTS_COLLECTION, saiu.id), {
@@ -2079,12 +2288,13 @@ function subscribeToPacientesArquivadasDireto(
   onError?: (err: Error) => void
 ) {
   // `> ''` acha toda paciente com a data gravada — e só elas: a consulta não lê a coleção inteira.
-  return onSnapshot(
+  return assinarComComplemento(
     query(colecaoDaClinica(PATIENTS_COLLECTION), where('arquivadoEm', '>', '')),
-    (snapshot) => {
+    fotosDasPacientesAParte(),
+    (snapshot, fotos) => {
       const items: Patient[] = [];
       snapshot.forEach((docSnap) => {
-        items.push({ ...(docSnap.data() as Patient), id: docSnap.id });
+        items.push(pacienteComFotos({ ...(docSnap.data() as Patient), id: docSnap.id }, fotos));
       });
       // A arquivada mais recente primeiro: quem acabou de sair é quem se procura.
       items.sort((a, b) => (b.arquivadoEm || '').localeCompare(a.arquivadoEm || ''));
@@ -2227,9 +2437,17 @@ export async function gravarArquivamento({
   for (let i = 0; i < lotes.length; i++) {
     const batch = writeBatch(db);
     if (i === 0) {
-      const dados = cleanForFirestore({ ...paciente, updatedAt: agora });
+      const dados = cleanForFirestore({ ...separarFotos(paciente).cadastro, updatedAt: agora });
       if (cadastroNovo) await criarContado(batch, 'patients', paciente.id, dados);
       else batch.set(refDoCadastro, dados, { merge: true });
+      registrarNoHistorico(batch, {
+        area: 'cadastro',
+        acao: 'arquivou',
+        alvoId: paciente.id,
+        alvoNome: paciente.nome,
+        pacienteId: paciente.id,
+        resumo: `Mandou ${paciente.nome} para o arquivo, com ${documentos.length} documento${documentos.length === 1 ? '' : 's'}`,
+      });
     }
     lotes[i].forEach((d) =>
       batch.update(
@@ -2255,13 +2473,21 @@ export async function tirarDoArquivo(paciente: Patient): Promise<void> {
   const agora = new Date().toISOString();
   const desmarca = { arquivadoEm: deleteField(), arquivoDe: deleteField(), updatedAt: agora };
   const documentos = documentosDosBrutos(await lerDocumentosDoArquivo(paciente.id));
-  const lotes = emLotes(documentos, GRAVACOES_POR_LOTE - 2);
+  const lotes = emLotes(documentos, GRAVACOES_POR_LOTE - 4);
 
   for (let i = 0; i < lotes.length; i++) {
     const batch = writeBatch(db);
     lotes[i].forEach((d) => batch.update(refDoArquivo(d), desmarca));
     if (i === lotes.length - 1) {
       const ref = documentoDaClinica(PATIENTS_COLLECTION, paciente.id);
+      registrarNoHistorico(batch, {
+        area: 'cadastro',
+        acao: 'desarquivou',
+        alvoId: paciente.id,
+        alvoNome: paciente.nome,
+        pacienteId: paciente.id,
+        resumo: `Tirou ${paciente.nome} do arquivo`,
+      });
       if (paciente.cadastroCriadoNoArquivo) excluirContado(batch, 'patients', paciente.id);
       else {
         batch.update(ref, {
@@ -2291,15 +2517,27 @@ export async function excluirDoArquivo(paciente: Patient): Promise<void> {
   const refs = documentosDosBrutos(brutos).map(refDoArquivo);
   brutos.atendimentos.forEach(({ id }) => {
     refs.push(documentoDaClinica(FOLLOWUP_RECORDS_COLLECTION, id), documentoDaClinica(ATTENDANCE_MATERIALS_COLLECTION, id));
+    if (baseComFuncoes()) refs.push(documentoDaClinica(ATTENDANCE_COSTS_COLLECTION, id));
   });
+  if (baseComFuncoes()) refs.push(fotosRef(paciente.id));
   const unicos = refs.filter((r, i) => refs.findIndex((o) => o.path === r.path) === i);
-  const lotes = emLotes(unicos, GRAVACOES_POR_LOTE - 2);
+  const lotes = emLotes(unicos, GRAVACOES_POR_LOTE - 4);
 
   for (let i = 0; i < lotes.length; i++) {
     const batch = writeBatch(db);
     lotes[i].forEach((ref) => batch.delete(ref));
     // Excluir de vez libera a vaga de cliente: o contador desce junto com o cadastro.
-    if (i === lotes.length - 1) excluirContado(batch, 'patients', paciente.id);
+    if (i === lotes.length - 1) {
+      excluirContado(batch, 'patients', paciente.id);
+      registrarNoHistorico(batch, {
+        area: 'cadastro',
+        acao: 'excluiu',
+        alvoId: paciente.id,
+        alvoNome: paciente.nome,
+        pacienteId: paciente.id,
+        resumo: `Excluiu de vez ${paciente.nome} e ${documentosDosBrutos(brutos).length} documentos do arquivo`,
+      });
+    }
     await comConfirmacaoDoServidor(batch.commit(), 'da exclusão');
   }
 
@@ -2399,6 +2637,8 @@ export function subscribeToAnamnesisRecords(
   onUpdate: (data: AnamnesisRecord[]) => void,
   onError?: (err: Error) => void
 ) {
+  const fechado = semAcesso('saude', onUpdate);
+  if (fechado) return fechado;
   return subscribeShared<AnamnesisRecord[]>('anamnesis_records', subscribeToAnamnesisRecordsDireto, onUpdate, onError);
 }
 
@@ -2417,6 +2657,8 @@ export function subscribeToAnamnesisRecordsDesde(
   onUpdate: (data: AnamnesisRecord[]) => void,
   onError?: (err: Error) => void
 ) {
+  const fechado = semAcesso('saude', onUpdate);
+  if (fechado) return fechado;
   return subscribeShared<AnamnesisRecord[]>(
     `anamnesis_records:desde:${desde}`,
     (dados, erro) =>
@@ -2470,7 +2712,11 @@ export async function saveAnamnesisRecord(record: AnamnesisRecord): Promise<void
  */
 export async function deleteAnamnesisRecord(recordId: string): Promise<void> {
   const docRef = documentoDaClinica(ANAMNESIS_RECORDS_COLLECTION, recordId);
-  await deleteDoc(docRef);
+  const antes = await comoEstava<AnamnesisRecord>(docRef);
+  const lote = writeBatch(db);
+  lote.delete(docRef);
+  registrarNoHistorico(lote, entradaDaExclusaoDaFicha('a anamnese', recordId, antes));
+  await lote.commit();
 }
 
 // ==========================================
@@ -2497,6 +2743,7 @@ export async function getAnamnesisTemplateById(templateId: string): Promise<Anam
  * for a given template so the same public link can be reopened to keep editing.
  */
 export async function getRecordsForPatient(patientId: string): Promise<AnamnesisRecord[]> {
+  if (!posso('saude')) return [];
   const q = query(colecaoDaClinica(ANAMNESIS_RECORDS_COLLECTION), where('pacienteId', '==', patientId));
   const snap = await getDocs(q);
   const items: AnamnesisRecord[] = [];
@@ -2622,6 +2869,7 @@ export async function createQuote(draft: QuoteDraft): Promise<Quote> {
 
     tx.set(counterRef, { ultimo: sequencia }, { merge: true });
     tx.set(quoteRef, cleanForFirestore(quote));
+    registrarNoHistorico(tx, entradaDoOrcamento('criou', quote));
     return quote;
   });
 }
@@ -2632,20 +2880,42 @@ export async function createQuote(draft: QuoteDraft): Promise<Quote> {
  */
 export async function updateQuote(quote: Quote, draft: QuoteDraft): Promise<Quote> {
   const atualizado: Quote = { ...quote, ...draft, updatedAt: new Date().toISOString() };
-  const docRef = documentoDaClinica(QUOTES_COLLECTION, quote.id);
-  // setDoc sem merge: campos removidos (desconto desmarcado, item excluído) precisam sumir
-  await setDoc(docRef, cleanForFirestore(atualizado));
+  const lote = writeBatch(db);
+  // Sem merge: campos removidos (desconto desmarcado, item excluído) precisam sumir
+  lote.set(documentoDaClinica(QUOTES_COLLECTION, quote.id), cleanForFirestore(atualizado));
+  registrarNoHistorico(lote, entradaDaEdicaoDoOrcamento(quote, atualizado));
+  await lote.commit();
   return atualizado;
+}
+
+/**
+ * Muda campos de um orçamento com o registro no histórico, no mesmo lote. `entrada` recebe o
+ * orçamento como estava no aparelho; sem ele no cache, muda sem registro — nada é bloqueado por isso.
+ */
+async function atualizarOrcamento(
+  quoteId: string,
+  campos: Record<string, unknown>,
+  entrada: (antes: Quote) => Parameters<typeof registrarNoHistorico>[1]
+): Promise<void> {
+  const ref = documentoDaClinica(QUOTES_COLLECTION, quoteId);
+  const antes = await comoEstava<Quote>(ref);
+  const lote = writeBatch(db);
+  lote.update(ref, campos);
+  if (antes) registrarNoHistorico(lote, entrada(normalizarQuote(antes)));
+  await lote.commit();
 }
 
 /** Marca o orçamento como enviado na primeira vez que o link é compartilhado. */
 export async function markQuoteAsSent(quoteId: string): Promise<void> {
-  const docRef = documentoDaClinica(QUOTES_COLLECTION, quoteId);
-  await updateDoc(docRef, {
-    status: 'enviado' as QuoteStoredStatus,
-    enviadoEm: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  });
+  await atualizarOrcamento(
+    quoteId,
+    {
+      status: 'enviado' as QuoteStoredStatus,
+      enviadoEm: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    },
+    (q) => entradaDoOrcamento('enviou', q)
+  );
 }
 
 /**
@@ -2660,27 +2930,35 @@ export async function marcarQuoteComoPago(
   pagoEm: string,
   comprovante?: QuoteComprovante
 ): Promise<void> {
-  await updateDoc(documentoDaClinica(QUOTES_COLLECTION, quoteId), {
-    status: 'pago' as QuoteStoredStatus,
-    pagoEm,
-    comprovante: comprovante ? cleanForFirestore(comprovante) : deleteField(),
-    recusadoEm: deleteField(),
-    aceitoEm: deleteField(),
-    updatedAt: new Date().toISOString(),
-  });
+  await atualizarOrcamento(
+    quoteId,
+    {
+      status: 'pago' as QuoteStoredStatus,
+      pagoEm,
+      comprovante: comprovante ? cleanForFirestore(comprovante) : deleteField(),
+      recusadoEm: deleteField(),
+      aceitoEm: deleteField(),
+      updatedAt: new Date().toISOString(),
+    },
+    (q) => entradaDoDesfechoDoOrcamento(q, 'pago', 'Marcou como pago')
+  );
 }
 
 /** A cliente recusou. O link dela continua mostrando o orçamento como estava. */
 export async function marcarQuoteComoRecusado(quoteId: string): Promise<void> {
   const agora = new Date().toISOString();
-  await updateDoc(documentoDaClinica(QUOTES_COLLECTION, quoteId), {
-    status: 'recusado' as QuoteStoredStatus,
-    recusadoEm: agora,
-    pagoEm: deleteField(),
-    comprovante: deleteField(),
-    aceitoEm: deleteField(),
-    updatedAt: agora,
-  });
+  await atualizarOrcamento(
+    quoteId,
+    {
+      status: 'recusado' as QuoteStoredStatus,
+      recusadoEm: agora,
+      pagoEm: deleteField(),
+      comprovante: deleteField(),
+      aceitoEm: deleteField(),
+      updatedAt: agora,
+    },
+    (q) => entradaDoDesfechoDoOrcamento(q, 'recusado', 'Marcou como recusado')
+  );
 }
 
 /**
@@ -2690,16 +2968,20 @@ export async function marcarQuoteComoRecusado(quoteId: string): Promise<void> {
  * comprovante, se havia, quem apaga é quem chama (`apagarComprovante`).
  */
 export async function desfazerDesfechoDoQuote(quote: Quote): Promise<void> {
-  await updateDoc(documentoDaClinica(QUOTES_COLLECTION, quote.id), {
-    status: statusAntesDoDesfecho(quote),
-    pagoEm: deleteField(),
-    comprovante: deleteField(),
-    recusadoEm: deleteField(),
-    aceitoEm: deleteField(),
-    // Desfazer o pagamento leva os recibos junto (quem chama os exclui), e com eles os recebimentos
-    recebimentos: deleteField(),
-    updatedAt: new Date().toISOString(),
-  });
+  await atualizarOrcamento(
+    quote.id,
+    {
+      status: statusAntesDoDesfecho(quote),
+      pagoEm: deleteField(),
+      comprovante: deleteField(),
+      recusadoEm: deleteField(),
+      aceitoEm: deleteField(),
+      // Desfazer o pagamento leva os recibos junto (quem chama os exclui), e com eles os recebimentos
+      recebimentos: deleteField(),
+      updatedAt: new Date().toISOString(),
+    },
+    (q) => entradaDoDesfechoDoOrcamento(q, statusAntesDoDesfecho(quote), 'Desfez a situação de')
+  );
 }
 
 /**
@@ -2731,9 +3013,21 @@ export async function sincronizarRecebimentosDoOrcamento(
     .map((r) => ({ reciboId: r.id, numero: r.numero, data: r.dataPagamento, valor: r.valor }));
   const progresso = progressoDoParcelamento(quote, recebimentos);
   const agora = new Date().toISOString();
+  const gravar = async (campos: Record<string, unknown> & { status?: QuoteStoredStatus }) => {
+    const lote = writeBatch(db);
+    lote.update(ref, campos);
+    // O recibo já tem o registro dele; aqui só entra a mudança de situação que ele causou.
+    if (campos.status && campos.status !== quote.status) {
+      registrarNoHistorico(
+        lote,
+        entradaDoDesfechoDoOrcamento(quote, campos.status, 'Os recibos mudaram a situação de')
+      );
+    }
+    await lote.commit();
+  };
 
   if (recebimentos.length === 0) {
-    await updateDoc(ref, {
+    await gravar({
       recebimentos: deleteField(),
       ...(quote.status === 'pago' || (quote.status === 'enviado' && !quote.enviadoEm)
         ? { status: statusAntesDoDesfecho(quote), pagoEm: deleteField() }
@@ -2745,7 +3039,7 @@ export async function sincronizarRecebimentosDoOrcamento(
 
   if (progresso?.completo) {
     const ultimo = recebimentos[recebimentos.length - 1].data;
-    await updateDoc(ref, {
+    await gravar({
       recebimentos,
       status: 'pago' as QuoteStoredStatus,
       pagoEm: new Date(`${ultimo}T12:00:00`).toISOString(),
@@ -2756,7 +3050,7 @@ export async function sincronizarRecebimentosDoOrcamento(
     return;
   }
 
-  await updateDoc(ref, {
+  await gravar({
     recebimentos,
     status: 'enviado' as QuoteStoredStatus,
     pagoEm: deleteField(),
@@ -2770,18 +3064,23 @@ export async function anexarComprovanteAoQuote(
   quoteId: string,
   comprovante: QuoteComprovante | null
 ): Promise<void> {
-  await updateDoc(documentoDaClinica(QUOTES_COLLECTION, quoteId), {
-    comprovante: comprovante ? cleanForFirestore(comprovante) : deleteField(),
-    updatedAt: new Date().toISOString(),
-  });
+  await atualizarOrcamento(
+    quoteId,
+    {
+      comprovante: comprovante ? cleanForFirestore(comprovante) : deleteField(),
+      updatedAt: new Date().toISOString(),
+    },
+    (q) => entradaDoComprovante(q, !!comprovante)
+  );
 }
 
 /** Cancela um orçamento já enviado — o "excluir" de quem já saiu da clínica. */
 export async function cancelarQuote(quoteId: string): Promise<void> {
-  await updateDoc(documentoDaClinica(QUOTES_COLLECTION, quoteId), {
-    status: 'cancelado' as QuoteStoredStatus,
-    updatedAt: new Date().toISOString(),
-  });
+  await atualizarOrcamento(
+    quoteId,
+    { status: 'cancelado' as QuoteStoredStatus, updatedAt: new Date().toISOString() },
+    (q) => entradaDoOrcamento('cancelou', q)
+  );
 }
 
 /**
@@ -2792,7 +3091,14 @@ export async function cancelarQuote(quoteId: string): Promise<void> {
  * espaço; um orçamento que não sai da lista é um problema na frente da equipe.
  */
 export async function deleteQuote(quoteId: string): Promise<void> {
-  await deleteDoc(documentoDaClinica(QUOTES_COLLECTION, quoteId));
+  const ref = documentoDaClinica(QUOTES_COLLECTION, quoteId);
+  const antes = await comoEstava<Quote>(ref);
+  const lote = writeBatch(db);
+  lote.delete(ref);
+  if (antes) registrarNoHistorico(lote, entradaDoOrcamento('excluiu', normalizarQuote(antes)));
+  await lote.commit();
+  // Quem não alcança o custo deixa-o para trás: ninguém o vê sem o orçamento.
+  if (!posso('custos')) return;
   await deleteDoc(documentoDaClinica(QUOTE_COSTS_COLLECTION, quoteId)).catch((e) =>
     console.warn('O orçamento saiu, mas o custo estimado dele não:', e)
   );
@@ -2800,6 +3106,7 @@ export async function deleteQuote(quoteId: string): Promise<void> {
 
 /** O custo estimado de um orçamento, ou `null`. Leitura direta: o id é o do orçamento. */
 export async function getCustoDoOrcamento(quoteId: string): Promise<CustoDoOrcamento | null> {
+  if (!posso('custos')) return null;
   const snap = await getDoc(documentoDaClinica(QUOTE_COSTS_COLLECTION, quoteId));
   if (!snap.exists()) return null;
   const bruto = snap.data() as Record<string, unknown>;
@@ -2818,6 +3125,7 @@ export async function getCustoDoOrcamento(quoteId: string): Promise<CustoDoOrcam
 
 /** Grava o custo estimado. Sem linha nenhuma, apaga: custo vazio é a ausência dele. */
 export async function saveCustoDoOrcamento(custo: CustoDoOrcamento): Promise<void> {
+  if (!posso('custos')) return;
   const ref = documentoDaClinica(QUOTE_COSTS_COLLECTION, custo.quoteId);
   if (custo.itens.length === 0) {
     await deleteDoc(ref);
@@ -2849,6 +3157,7 @@ export async function replaceQuote(
     substituidoPor: { id: novo.id, numero: novo.numero },
     updatedAt: new Date().toISOString(),
   });
+  registrarNoHistorico(batch, entradaDaSubstituicao(anterior, novo));
   await batch.commit();
 
   return novoComVinculo;
@@ -2932,6 +3241,7 @@ export async function criarRecibo(id: string, draft: ReciboDraft): Promise<Recib
 
       tx.set(counterRef, { ultimo: sequencia }, { merge: true });
       tx.set(reciboRef, cleanForFirestore(recibo));
+      registrarNoHistorico(tx, entradaDoRecibo('criou', recibo));
       return recibo;
     }),
     'do recibo'
@@ -2949,17 +3259,22 @@ export async function atualizarRecibo(recibo: Recibo, draft: ReciboDraft): Promi
     createdAt: recibo.createdAt,
     updatedAt: new Date().toISOString(),
   };
+  const lote = writeBatch(db);
   // Sem merge: o comprovante removido e a observação apagada precisam sumir do documento
-  await comConfirmacaoDoServidor(
-    setDoc(documentoDaClinica(RECEIPTS_COLLECTION, recibo.id), cleanForFirestore(atualizado)),
-    'do recibo'
-  );
+  lote.set(documentoDaClinica(RECEIPTS_COLLECTION, recibo.id), cleanForFirestore(atualizado));
+  registrarNoHistorico(lote, entradaDaEdicaoDoRecibo(recibo, atualizado));
+  await comConfirmacaoDoServidor(lote.commit(), 'do recibo');
   return atualizado;
 }
 
 /** Exclui o recibo. O arquivo do comprovante, se havia, quem apaga é quem chama. */
 export async function excluirRecibo(reciboId: string): Promise<void> {
-  await deleteDoc(documentoDaClinica(RECEIPTS_COLLECTION, reciboId));
+  const ref = documentoDaClinica(RECEIPTS_COLLECTION, reciboId);
+  const antes = await comoEstava<Recibo>(ref);
+  const lote = writeBatch(db);
+  lote.delete(ref);
+  if (antes) registrarNoHistorico(lote, entradaDoRecibo('excluiu', normalizarRecibo(antes)));
+  await lote.commit();
 }
 
 
@@ -2978,14 +3293,16 @@ function subscribeToAttendancesDireto(
   onUpdate: (data: Attendance[]) => void,
   onError?: (err: Error) => void
 ) {
-  const colRef = colecaoDaClinica(ATTENDANCES_COLLECTION);
-  return onSnapshot(
-    colRef,
-    (snapshot) => {
+  return assinarComComplemento(
+    colecaoDaClinica(ATTENDANCES_COLLECTION),
+    baseComFuncoes() && posso('custos') ? ATTENDANCE_COSTS_COLLECTION : null,
+    (snapshot, custos) => {
       const items: Attendance[] = [];
       snapshot.forEach((docSnap) => {
         if (estaNoArquivo(docSnap)) return;
-        items.push({ ...(docSnap.data() as Attendance), id: docSnap.id });
+        const atendimento = { ...(docSnap.data() as Attendance), id: docSnap.id };
+        const custo = custos.get(docSnap.id)?.custoMateriais;
+        items.push(custo === undefined ? atendimento : { ...atendimento, custoMateriais: numeroLido(custo) });
       });
       onUpdate(items);
     },
@@ -3040,6 +3357,8 @@ function dadosDoAtendimento(
   // `remarcado` é estado final: o link passa para o agendamento que nasce ao lado. Se este
   // registro continuasse com o token, qualquer gravação futura dele puxaria o link de volta.
   if (attendance.status === 'remarcado') dataToSave.linkToken = deleteField();
+  // O custo do material tem o documento dele: não volta para cá por uma edição do atendimento.
+  if (baseComFuncoes()) delete dataToSave.custoMateriais;
   // Tirar o último procedimento a mais precisa apagar a lista: pelo mesmo `merge: true` acima, uma
   // lista ausente deixaria a antiga intacta e o procedimento removido voltaria na agenda.
   if (!attendance.procedimentosAdicionais?.length) {
@@ -3063,10 +3382,11 @@ export async function saveAttendance(
   // Com confirmação do servidor por causa da agenda: uma gravação barrada pela cota fica na fila
   // local e a promise nunca resolve, então a tela mostraria o horário reservado sem que nada
   // tivesse chegado ao banco — e a recepção marcaria outra paciente em cima.
-  await comConfirmacaoDoServidor(
-    setDoc(docRef, dadosDoAtendimento(attendance, opcoes), { merge: true }),
-    'do atendimento'
-  );
+  const antes = await comoEstava<Attendance>(docRef);
+  const lote = writeBatch(db);
+  lote.set(docRef, dadosDoAtendimento(attendance, opcoes), { merge: true });
+  registrarNoHistorico(lote, entradaDoAtendimento(antes, attendance));
+  await comConfirmacaoDoServidor(lote.commit(), 'do atendimento');
   await sincronizarLinkDoAtendimento(
     attendance,
     opcoes?.limparConfirmacao ? apagarRespostaDoLink() : {}
@@ -3083,13 +3403,12 @@ export async function salvarVisita(
   opcoes?: { limparConfirmacao?: boolean; removidos?: Attendance[] }
 ): Promise<void> {
   if (registros.length === 0) return;
+  const refs = registros.map((r) => documentoDaClinica(ATTENDANCES_COLLECTION, r.id));
+  const antes = await Promise.all(refs.map((ref) => comoEstava<Attendance>(ref)));
   const batch = writeBatch(db);
-  registros.forEach((r) => {
-    batch.set(
-      documentoDaClinica(ATTENDANCES_COLLECTION, r.id),
-      dadosDoAtendimento(r, { limparConfirmacao: opcoes?.limparConfirmacao }),
-      { merge: true }
-    );
+  registros.forEach((r, i) => {
+    batch.set(refs[i], dadosDoAtendimento(r, { limparConfirmacao: opcoes?.limparConfirmacao }), { merge: true });
+    registrarNoHistorico(batch, entradaDoAtendimento(antes[i], r));
   });
   await comConfirmacaoDoServidor(batch.commit(), 'do atendimento');
   for (const removido of opcoes?.removidos || []) {
@@ -3146,7 +3465,9 @@ export async function deleteAttendance(
   }
   if (atendimento.materiaisRegistradosEm) {
     batch.delete(documentoDaClinica(ATTENDANCE_MATERIALS_COLLECTION, atendimento.id));
+    if (baseComFuncoes()) batch.delete(documentoDaClinica(ATTENDANCE_COSTS_COLLECTION, atendimento.id));
   }
+  registrarNoHistorico(batch, entradaDaExclusaoDoAtendimento(atendimento));
   await batch.commit();
 
   // O evento do Google Agenda também fica de fora: é um espelho, e o Google fora do ar não pode
@@ -3189,13 +3510,15 @@ export async function marcarConfirmacao(
   attendanceId: string,
   confirmado: boolean
 ): Promise<void> {
-  await comConfirmacaoDoServidor(
-    updateDoc(documentoDaClinica(ATTENDANCES_COLLECTION, attendanceId), {
-      confirmadoEm: confirmado ? new Date().toISOString() : deleteField(),
-      updatedAt: new Date().toISOString(),
-    }),
-    'da confirmação'
-  );
+  const ref = documentoDaClinica(ATTENDANCES_COLLECTION, attendanceId);
+  const antes = await comoEstava<Attendance>(ref);
+  const lote = writeBatch(db);
+  lote.update(ref, {
+    confirmadoEm: confirmado ? new Date().toISOString() : deleteField(),
+    updatedAt: new Date().toISOString(),
+  });
+  if (antes) registrarNoHistorico(lote, entradaDaConfirmacao(antes, confirmado));
+  await comConfirmacaoDoServidor(lote.commit(), 'da confirmação');
 }
 
 function subscribeToSessionPlansDireto(
@@ -3312,8 +3635,9 @@ export async function remarcarAtendimento(
       pedidoRemarcacao: deleteField(),
     });
   });
-  novos.forEach((n) => {
+  novos.forEach((n, i) => {
     batch.set(documentoDaClinica(ATTENDANCES_COLLECTION, n.id), cleanForFirestore(n), { merge: true });
+    registrarNoHistorico(batch, entradaDaRemarcacao(membros[i], n, opcoes?.aprovacaoDePedido));
   });
   await comConfirmacaoDoServidor(batch.commit(), 'da remarcação');
 
@@ -3592,6 +3916,7 @@ export async function aplicarRespostaDoLink(link: AppointmentLink): Promise<void
           campos[campo] = deleteField();
         });
         batch.update(atendimentoRef, campos);
+        registrarNoHistorico(batch, entradaDaRespostaDaCliente({ ...dados, id }, link.resposta.tipo));
       }
     }
   }
@@ -3615,6 +3940,14 @@ export async function recusarPedidoDeRemarcacao(atendimento: Attendance): Promis
       updatedAt: agora,
     })
   );
+  registrarNoHistorico(lote, {
+    area: 'agenda',
+    acao: 'recusou-pedido',
+    alvoId: atendimento.id,
+    alvoNome: atendimento.pacienteNome,
+    pacienteId: atendimento.pacienteId || undefined,
+    resumo: `Recusou o outro horário pedido por ${atendimento.pacienteNome}`,
+  });
   await comConfirmacaoDoServidor(lote.commit(), 'da recusa');
   await sincronizarLinkDoAtendimento(atendimento, {
     resposta: deleteField(),
@@ -3673,6 +4006,14 @@ export async function deleteSessionPlan(
     batch.update(documentoDaClinica(ATTENDANCES_COLLECTION, a.id), campos);
   });
   batch.delete(documentoDaClinica(SESSION_PLANS_COLLECTION, planId));
+  registrarNoHistorico(batch, {
+    area: 'agenda',
+    acao: 'excluiu',
+    alvoId: planId,
+    alvoNome: atendimentosDoPlano[0]?.pacienteNome,
+    pacienteId: atendimentosDoPlano[0]?.pacienteId || undefined,
+    resumo: `Excluiu um plano de sessões${atendimentosDoPlano[0] ? ` de ${atendimentosDoPlano[0].pacienteNome}` : ''}; os atendimentos ficaram como avulsos`,
+  });
   await batch.commit();
 }
 
@@ -3778,6 +4119,8 @@ export function subscribeToFichasModelo(
   onUpdate: (data: EvaluationTemplate[]) => void,
   onError?: (err: Error) => void
 ) {
+  const fechado = semAcesso('saude', onUpdate);
+  if (fechado) return fechado;
   return subscribeShared<EvaluationTemplate[]>(
     COLECOES_DA_FICHA[tipo].modelos,
     (dados, erro) => subscribeToFichasModeloDireto(tipo, dados, erro),
@@ -3874,6 +4217,8 @@ export function subscribeToPerguntasGeraisDaFicha(
   onUpdate: (data: AnamnesisQuestion[]) => void,
   onError?: (err: Error) => void
 ) {
+  const fechado = semAcesso('saude', onUpdate);
+  if (fechado) return fechado;
   return subscribeShared<AnamnesisQuestion[]>(
     COLECOES_DA_FICHA[tipo].gerais,
     (dados, erro) => subscribeToPerguntasGeraisDaFichaDireto(tipo, dados, erro),
@@ -3931,6 +4276,7 @@ export async function getRegistroDeFicha(
   tipo: TipoDeFicha,
   registroId: string
 ): Promise<EvaluationRecord | null> {
+  if (!posso('saude')) return null;
   const snap = await getDoc(documentoDaClinica(COLECOES_DA_FICHA[tipo].registros, registroId));
   if (!snap.exists()) return null;
   return normalizarRegistroDeFichaLido(snap.id, snap.data());
@@ -4049,8 +4395,11 @@ export async function deleteRegistroDeFicha(
   tipo: TipoDeFicha,
   registro: Pick<EvaluationRecord, 'id' | 'atendimentoId'>
 ): Promise<void> {
+  const ref = documentoDaClinica(COLECOES_DA_FICHA[tipo].registros, registro.id);
+  const antes = await comoEstava<EvaluationRecord>(ref);
   const batch = writeBatch(db);
-  batch.delete(documentoDaClinica(COLECOES_DA_FICHA[tipo].registros, registro.id));
+  batch.delete(ref);
+  registrarNoHistorico(batch, entradaDaExclusaoDaFicha('o relatório', registro.id, antes));
   if (tipo === 'acompanhamento' && registro.atendimentoId) {
     batch.update(documentoDaClinica(ATTENDANCES_COLLECTION, registro.atendimentoId), {
       acompanhamentoPreenchidoEm: deleteField(),
@@ -4124,6 +4473,8 @@ export function subscribeToRegistrosDeFicha(
   onUpdate: (data: EvaluationRecord[]) => void,
   onError?: (err: Error) => void
 ) {
+  const fechado = semAcesso('saude', onUpdate);
+  if (fechado) return fechado;
   const chave = filtro.pacienteId
     ? `paciente:${filtro.pacienteId}`
     : filtro.desde
@@ -4147,16 +4498,54 @@ const numeroLido = (valor: unknown): number => {
   return Number.isFinite(n) ? n : 0;
 };
 
+/** O produto como veio do banco, com o custo de `stock_costs` no lugar de sempre. */
+const comCustoDoProduto = (
+  bruto: Record<string, unknown>,
+  custo?: Record<string, unknown>
+): Record<string, unknown> =>
+  custo
+    ? {
+        ...bruto,
+        custoUnitario: custo.custoUnitario,
+        ...(bruto.caixa ? { caixa: { ...(bruto.caixa as object), custo: custo.custoDaCaixa } } : {}),
+      }
+    : bruto;
+
+/** Os dados do produto sem o custo, e o custo para `stock_costs`. Na base antiga, tudo junto. */
+function separarCustoDoProduto(dados: Record<string, unknown>): {
+  produto: Record<string, unknown>;
+  custo: Record<string, unknown> | null;
+} {
+  if (!baseComFuncoes()) return { produto: dados, custo: null };
+  const { custoUnitario, ...produto } = dados;
+  const caixa = produto.caixa as { custo?: number } | undefined;
+  if (caixa) {
+    const { custo: _custoDaCaixa, ...caixaSemCusto } = caixa;
+    produto.caixa = caixaSemCusto;
+  }
+  return {
+    produto,
+    custo: {
+      custoUnitario: numeroLido(custoUnitario),
+      ...(caixa ? { custoDaCaixa: numeroLido(caixa.custo) } : {}),
+      updatedAt: dados.updatedAt,
+    },
+  };
+}
+
+const custoDoProdutoRef = (id: string) => documentoDaClinica(STOCK_COSTS_COLLECTION, id);
+
 function subscribeToProdutosDeEstoqueDireto(
   onUpdate: (data: ProdutoDeEstoque[]) => void,
   onError?: (err: Error) => void
 ) {
-  return onSnapshot(
+  return assinarComComplemento(
     colecaoDaClinica(STOCK_PRODUCTS_COLLECTION),
-    (snapshot) => {
+    baseComFuncoes() && posso('custos') ? STOCK_COSTS_COLLECTION : null,
+    (snapshot, custos) => {
       const items: ProdutoDeEstoque[] = [];
       snapshot.forEach((docSnap) => {
-        const bruto = docSnap.data() as Record<string, unknown>;
+        const bruto = comCustoDoProduto(docSnap.data() as Record<string, unknown>, custos.get(docSnap.id));
         items.push({
           ...(bruto as unknown as ProdutoDeEstoque),
           id: docSnap.id,
@@ -4195,10 +4584,9 @@ export function subscribeToProdutosDeEstoque(
 }
 
 export async function saveProdutoDeEstoque(produto: ProdutoDeEstoque): Promise<void> {
-  const dataToSave: Record<string, unknown> = cleanForFirestore({
-    ...produto,
-    updatedAt: new Date().toISOString(),
-  });
+  const { produto: dataToSave, custo } = separarCustoDoProduto(
+    cleanForFirestore({ ...produto, updatedAt: new Date().toISOString() }) as unknown as Record<string, unknown>
+  );
   /**
    * Os opcionais que o cadastro pode apagar — desmarcar "caixa com unidades", limpar a marca.
    * A gravação é `merge: true`, onde campo ausente é campo preservado: sem o sentinela, a caixa
@@ -4208,7 +4596,11 @@ export async function saveProdutoDeEstoque(produto: ProdutoDeEstoque): Promise<v
   (['caixa', 'marca', 'tipo', 'observacoes'] as const).forEach((campo) => {
     if (produto[campo] === undefined) dataToSave[campo] = deleteField();
   });
-  await setDoc(documentoDaClinica(STOCK_PRODUCTS_COLLECTION, produto.id), dataToSave, { merge: true });
+  const lote = writeBatch(db);
+  lote.set(documentoDaClinica(STOCK_PRODUCTS_COLLECTION, produto.id), dataToSave, { merge: true });
+  // Sem merge: desmarcar a caixa leva o custo dela junto.
+  if (custo) lote.set(custoDoProdutoRef(produto.id), custo);
+  await lote.commit();
 }
 
 /**
@@ -4216,7 +4608,10 @@ export async function saveProdutoDeEstoque(produto: ProdutoDeEstoque): Promise<v
  * histórico dos atendimentos não depende do produto: cada linha guardou nome e preço do dia.
  */
 export async function deleteProdutoDeEstoque(produtoId: string): Promise<void> {
-  await deleteDoc(documentoDaClinica(STOCK_PRODUCTS_COLLECTION, produtoId));
+  const lote = writeBatch(db);
+  lote.delete(documentoDaClinica(STOCK_PRODUCTS_COLLECTION, produtoId));
+  if (baseComFuncoes()) lote.delete(custoDoProdutoRef(produtoId));
+  await lote.commit();
 }
 
 function subscribeToConsumosPadraoDireto(
@@ -4291,6 +4686,7 @@ export async function saveConsumosPadrao(consumos: ConsumoPadrao[]): Promise<voi
 export async function getMateriaisDoAtendimento(
   atendimentoId: string
 ): Promise<MateriaisDoAtendimento | null> {
+  if (!posso('custos')) return null;
   const snap = await getDoc(documentoDaClinica(ATTENDANCE_MATERIALS_COLLECTION, atendimentoId));
   if (!snap.exists()) return null;
   const bruto = snap.data() as Record<string, unknown>;
@@ -4303,12 +4699,28 @@ export async function getMateriaisDoAtendimento(
   };
 }
 
-/** As marcas e o total dos materiais no atendimento — o que o Financeiro soma. */
+const custoDoAtendimentoRef = (id: string) => documentoDaClinica(ATTENDANCE_COSTS_COLLECTION, id);
+
+/** O total dos materiais no documento dele — o que o Financeiro soma. Na base antiga, não há. */
+const gravarCustoDoAtendimento = (
+  gravacao: WriteBatch | Transaction,
+  registro: MateriaisDoAtendimento,
+  agora: string
+) => {
+  if (!baseComFuncoes()) return;
+  // As duas têm o mesmo `set`, mas a união dos tipos não deixa chamar direto.
+  (gravacao as WriteBatch).set(custoDoAtendimentoRef(registro.atendimentoId), {
+    custoMateriais: registro.custoTotal,
+    updatedAt: agora,
+  });
+};
+
+/** As marcas dos materiais no atendimento (na base antiga, com o total junto). */
 const marcasDosMateriais = (registro: MateriaisDoAtendimento, agora: string) => {
   const semValor = linhasSemValor(registro.itens);
   return {
     materiaisRegistradosEm: registro.createdAt || agora,
-    custoMateriais: registro.custoTotal,
+    ...(baseComFuncoes() ? {} : { custoMateriais: registro.custoTotal }),
     // Some quando a última linha ganha valor — é o "falta valor" do Financeiro que se apaga.
     materiaisSemValor: semValor > 0 ? semValor : deleteField(),
     updatedAt: agora,
@@ -4370,6 +4782,7 @@ export async function saveMateriaisDoAtendimento(registro: MateriaisDoAtendiment
     const batch = writeBatch(db);
     batch.set(ref, cleanForFirestore({ ...registro, id: registro.atendimentoId, updatedAt: agora }));
     batch.update(refDoAtendimento, marcasDosMateriais(registro, agora));
+    gravarCustoDoAtendimento(batch, registro, agora);
     await comConfirmacaoDoServidor(batch.commit(), 'dos materiais');
     return;
   }
@@ -4406,6 +4819,7 @@ export async function saveMateriaisDoAtendimento(registro: MateriaisDoAtendiment
         })
       );
       tx.update(refDoAtendimento, marcasDosMateriais(registro, agora));
+      gravarCustoDoAtendimento(tx, registro, agora);
       Object.entries(saldos).forEach(([id, saldo]) => tx.update(loteRef(id), { saldo, updatedAt: agora }));
     }),
     'dos materiais'
@@ -4445,6 +4859,7 @@ async function devolverAoEstoqueEApagar(atendimentoId: string, apagarMarcas: boo
         Object.entries(saldos).forEach(([id, saldo]) => tx.update(loteRef(id), { saldo, updatedAt: agora }));
         tx.delete(ref);
       }
+      if (baseComFuncoes()) tx.delete(custoDoAtendimentoRef(atendimentoId));
       if (apagarMarcas) {
         tx.update(documentoDaClinica(ATTENDANCES_COLLECTION, atendimentoId), {
           materiaisRegistradosEm: deleteField(),
@@ -4464,6 +4879,7 @@ export async function deleteMateriaisDoAtendimento(atendimentoId: string): Promi
   if (await devolverAoEstoqueEApagar(atendimentoId, true)) return;
   const batch = writeBatch(db);
   batch.delete(documentoDaClinica(ATTENDANCE_MATERIALS_COLLECTION, atendimentoId));
+  if (baseComFuncoes()) batch.delete(custoDoAtendimentoRef(atendimentoId));
   batch.update(documentoDaClinica(ATTENDANCES_COLLECTION, atendimentoId), {
     materiaisRegistradosEm: deleteField(),
     custoMateriais: deleteField(),
@@ -4494,6 +4910,8 @@ export function subscribeToLotesDeEstoque(
   onUpdate: (data: LoteDeEstoque[]) => void,
   onError?: (err: Error) => void
 ) {
+  const fechado = semAcesso('custos', onUpdate);
+  if (fechado) return fechado;
   return onSnapshot(
     colecaoDaClinica(STOCK_LOTS_COLLECTION),
     (snapshot) => {
@@ -4512,6 +4930,8 @@ export function subscribeToTiposDeProduto(
   onUpdate: (data: TipoDeProduto[]) => void,
   onError?: (err: Error) => void
 ) {
+  const fechado = semAcesso('custos', onUpdate);
+  if (fechado) return fechado;
   return onSnapshot(
     colecaoDaClinica(STOCK_TYPES_COLLECTION),
     (snapshot) => {
@@ -4549,6 +4969,8 @@ export function subscribeToPedidosDeCompra(
   onUpdate: (data: PedidoDeCompra[]) => void,
   onError?: (err: Error) => void
 ) {
+  const fechado = semAcesso('custos', onUpdate);
+  if (fechado) return fechado;
   return onSnapshot(
     colecaoDaClinica(PURCHASE_ORDERS_COLLECTION),
     (snapshot) => {
@@ -4577,16 +4999,22 @@ export async function registrarPedidoDeCompra(dados: {
 }): Promise<void> {
   const agora = new Date().toISOString();
   const batch = writeBatch(db);
-  dados.produtosNovos.forEach((p) =>
-    batch.set(documentoDaClinica(STOCK_PRODUCTS_COLLECTION, p.id), cleanForFirestore({ ...p, updatedAt: agora }))
-  );
-  dados.produtosComCusto.forEach((p) =>
-    batch.update(documentoDaClinica(STOCK_PRODUCTS_COLLECTION, p.id), {
+  dados.produtosNovos.forEach((p) => {
+    const { produto, custo } = separarCustoDoProduto(
+      cleanForFirestore({ ...p, updatedAt: agora }) as unknown as Record<string, unknown>
+    );
+    batch.set(documentoDaClinica(STOCK_PRODUCTS_COLLECTION, p.id), produto);
+    if (custo) batch.set(custoDoProdutoRef(p.id), custo);
+  });
+  dados.produtosComCusto.forEach((p) => {
+    const { produto, custo } = separarCustoDoProduto({
       custoUnitario: p.custoUnitario,
       ...(p.caixa ? { caixa: cleanForFirestore({ ...p.caixa }) } : {}),
       updatedAt: agora,
-    })
-  );
+    });
+    batch.update(documentoDaClinica(STOCK_PRODUCTS_COLLECTION, p.id), produto);
+    if (custo) batch.set(custoDoProdutoRef(p.id), custo);
+  });
   dados.lotes.forEach((l) => batch.set(loteRef(l.id), cleanForFirestore({ ...l })));
   batch.set(
     documentoDaClinica(PURCHASE_ORDERS_COLLECTION, dados.pedido.id),
@@ -4651,6 +5079,8 @@ export function subscribeToSimulacoesDeCusto(
   onUpdate: (data: SimulacaoDeCusto[]) => void,
   onError?: (err: Error) => void
 ) {
+  const fechado = semAcesso('custos', onUpdate);
+  if (fechado) return fechado;
   const base = colecaoDaClinica(COST_SIMULATIONS_COLLECTION);
   const consulta = filtro.todas ? base : query(base, where('criadoPorUid', '==', filtro.uid));
   return onSnapshot(

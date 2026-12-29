@@ -43,6 +43,7 @@ import {
   savePatient,
   subscribeToProdutosDeEstoque,
 } from '../../services/databaseService';
+import { posso } from '../../lib/estadoDaClinica';
 import { SidePanel } from '../common/SidePanel';
 import { ListaSuspensa } from '../common/ListaSuspensa';
 import {
@@ -704,7 +705,7 @@ export const ReciboFormPanel: React.FC<ReciboFormPanelProps> = ({
 
       // O CPF digitado aqui completa o cadastro de quem ainda não o tinha.
       const doCadastro = pacienteId ? pacientes.find((p) => p.id === pacienteId) : undefined;
-      if (doCadastro && !doCadastro.cpf && digitosCpf.length === 11) {
+      if (posso('agenda') && doCadastro && !doCadastro.cpf && digitosCpf.length === 11) {
         void savePatient({ ...doCadastro, cpf: digitosCpf }).catch((e) =>
           console.warn('O CPF não foi copiado para o cadastro:', e)
         );

@@ -12,6 +12,14 @@ export interface Professional {
   isAdmin?: boolean; // Concede acesso administrativo (gerenciar contas de outras profissionais)
 }
 
+/**
+ * Quem trabalha na clínica sem atender: a recepção e o financeiro. Fica fora de `professionals`,
+ * que é a lista de quem aparece na agenda, no catálogo, nos orçamentos e no espelho público.
+ */
+export interface PessoaDeApoio extends Professional {
+  papel: 'recepcao' | 'financeiro';
+}
+
 // ==========================================
 // MAPA DE ÁREAS DO PROCEDIMENTO — TIPOS
 // ==========================================
@@ -317,6 +325,7 @@ export interface ClinicProfile {
   professionalTitle?: string;
   registryNumber?: string;
   professionals: Professional[]; // Clinical team & registered doctors
+  equipeDeApoio?: PessoaDeApoio[]; // Recepção e financeiro — nunca vai para o espelho público
   /**
    * Os uids das profissionais com login — a lista que as regras do Firestore conferem para liberar
    * o painel. Gravada por `saveClinicProfileToDb` e conferida pelo servidor; nunca editar à mão.

@@ -31,7 +31,7 @@ import { AutorizarClaudeView } from './components/auth/AutorizarClaudeView';
 import { nomeDaClinica } from './utils/marca';
 import { ConfirmDialog, ConfirmRequest } from './components/ConfirmDialog';
 import { telaDoEndereco, useTelaNoEndereco } from './hooks/useTelaNoEndereco';
-import { CommandPalette, AcaoRapida } from './components/common/CommandPalette';
+import { CommandPalette } from './components/common/CommandPalette';
 import { HojeView } from './components/hoje/HojeView';
 import { BottomNav, AcaoDeCriacao } from './components/BottomNav';
 import { FinanceiroView } from './components/financeiro/FinanceiroView';
@@ -92,9 +92,12 @@ import {
 } from './services/authService';
 import { useSincronizacaoGoogleAgenda } from './hooks/useSincronizacaoGoogleAgenda';
 import { avisarAcessoAoPainel } from './services/registroDeAcesso';
+import { definirAutorDoHistorico } from './services/historico';
+import { pessoaDoLogin } from './utils/equipe';
+import { AvisoDeAcessoMudou } from './components/auth/AvisoDeAcessoMudou';
 import { firebaseConfig } from './lib/firebase';
 import { ehZulia } from './lib/projetoFirebase';
-import { gravarLocal, lerLocal } from './lib/estadoDaClinica';
+import { gravarLocal, lerLocal, possoAbrir, posso } from './lib/estadoDaClinica';
 import {
   ENDERECO_DO_SITE,
   motivoEnderecoFechado,
@@ -246,13 +249,15 @@ function MainCatalogApp() {
   }, [authUser, tentativaDeAcesso]);
 
   /**
-   * Depois de mudar o papel de alguém pela tela da equipe: se foi o do próprio login, pede um
-   * token novo, para a claim nova valer já (sem isso, até uma hora depois).
+   * Depois de mudar a função de alguém pela tela da equipe: se foi a do próprio login, pede um
+   * token novo, para a claim nova valer já (sem isso, até uma hora depois), e recarrega — o que o
+   * painel lê e mostra é decidido ao entrar.
    */
   const atualizarPapelDoLogin = async () => {
     if (!ehZulia || !authUser) return;
     try {
-      setPapelNaClinica((await lerAcessoDaPlataforma(authUser, true)).papel);
+      const { papel } = await lerAcessoDaPlataforma(authUser, true);
+      if (papel !== papelNaClinica) window.location.reload();
     } catch (e) {
       console.warn('Não foi possível atualizar as permissões do login:', e);
     }
@@ -289,6 +294,10 @@ function MainCatalogApp() {
   // (`/painel/agenda`, dos favoritos ou de recarregar a página) abre direto nela.
   const [currentView, setCurrentView] = useState<AppView>(telaDoEndereco);
   useTelaNoEndereco(currentView, setCurrentView, painelLiberado);
+  // Um favorito (ou o voltar) para uma tela que a função deste login não alcança cai na Hoje.
+  useEffect(() => {
+    if (painelLiberado && !possoAbrir(currentView)) setCurrentView('hoje');
+  }, [painelLiberado, currentView]);
   const [selectedProcedureForDetails, setSelectedProcedureForDetails] = useState<Procedure | null>(null);
   const [selectedProcedureForEdit, setSelectedProcedureForEdit] = useState<Procedure | null>(null);
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
@@ -463,14 +472,6 @@ function MainCatalogApp() {
     window.scrollTo({ top: 0 });
   };
 
-  const acaoRapida = (acao: AcaoRapida) => {
-    if (acao === 'novo-agendamento') criar('agendamento');
-    else if (acao === 'nova-paciente') criar('paciente');
-    else if (acao === 'nova-avaliacao') criar('avaliacao');
-    else if (acao === 'novo-relatorio') criar('relatorio');
-    else criar('orcamento');
-  };
-
   /**
    * Cmd+K no Mac, Ctrl+K no resto. Fica no `document` porque a busca precisa abrir de qualquer
    * tela, inclusive com o foco dentro de um formulário.
@@ -497,8 +498,11 @@ function MainCatalogApp() {
       try {
         setSyncStatus('syncing');
         // 1. Seed initial data to Firestore if the collections are empty
-        await seedInitialDataIfEmpty();
-        await seedAnamnesisInitialDataIfEmpty();
+        // Só quem mexe no catálogo e nas fichas: para os outros, o banco recusaria.
+        if (posso('catalogo') && posso('saude')) {
+          await seedInitialDataIfEmpty();
+          await seedAnamnesisInitialDataIfEmpty();
+        }
 
         // 2. Subscribe to real-time procedures collection
         unsubscribeProcedures = subscribeToProcedures(
@@ -571,7 +575,7 @@ function MainCatalogApp() {
               // O `ref` evita a repetição dentro desta montagem; ele zera a cada F5, e por isso a
               // decisão de gravar mesmo mora em `publicarEspelhoPublicoSeMudou`, que compara o
               // conteúdo com o da última publicação e não escreve nada quando nada mudou.
-              if (!publicProfilePublishedRef.current) {
+              if (!publicProfilePublishedRef.current && posso('administrar')) {
                 publicProfilePublishedRef.current = true;
                 publicarEspelhoPublicoSeMudou(enrichedClinic).catch((err) =>
                   console.warn('Não foi possível publicar o espelho público da clínica:', err)
@@ -584,7 +588,7 @@ function MainCatalogApp() {
               // não serve), mas assim as Configurações mostram o endereço que a paciente recebe.
               //
               // Um domínio próprio preenchido à mão, que abre sem login, nunca é trocado.
-              if (!enderecoPublicoCorrigidoRef.current) {
+              if (!enderecoPublicoCorrigidoRef.current && posso('administrar')) {
                 const configurado = normalizarEnderecoPublico(firebaseClinic.publicBaseUrl);
                 if (configurado && motivoEnderecoFechado(configurado)) {
                   enderecoPublicoCorrigidoRef.current = true;
@@ -677,7 +681,7 @@ function MainCatalogApp() {
 
   // Leva os agendamentos para o Google Agenda de cada profissional que conectou o dela.
   useSincronizacaoGoogleAgenda({
-    ativo: painelLiberado,
+    ativo: painelLiberado && posso('agenda'),
     atendimentos: attendances,
     carregando: atendimentosCarregando || proceduresCarregando,
     catalogo: procedures,
@@ -695,7 +699,7 @@ function MainCatalogApp() {
    */
   const respostasJaAplicadas = useRef(new Set<string>());
   useEffect(() => {
-    if (!painelLiberado) return;
+    if (!painelLiberado || !posso('agenda')) return;
     return subscribeToRespostasPendentes(
       (links) => {
         links.forEach((link) => {
@@ -1009,9 +1013,13 @@ function MainCatalogApp() {
   const autorDoLogin = authUser
     ? {
         uid: authUser.uid,
-        nome: currentProfessional?.name || authUser.displayName || authUser.email || 'Profissional',
+        nome: pessoaDoLogin(clinic, authUser.uid)?.name || authUser.displayName || authUser.email || 'Profissional',
       }
     : null;
+
+  // Quem assina o histórico de alterações do que for feito nesta aba.
+  const nomeDoAutor = autorDoLogin?.nome ?? '';
+  useEffect(() => definirAutorDoHistorico(nomeDoAutor), [nomeDoAutor]);
 
   // Os Termos, a Política e o Acordo de Tratamento de Dados: a admin aceita a versão em vigor em
   // nome da clínica (ver src/utils/documentosLegais.ts). "Agora não" vale até o painel abrir de novo.
@@ -1182,8 +1190,9 @@ function MainCatalogApp() {
               </a>
             </div>
           )}
+          <AvisoDeAcessoMudou user={authUser} />
           <main className="flex-1 w-full">
-            {currentView === 'hoje' ? (
+            {!possoAbrir(currentView) ? null : currentView === 'hoje' ? (
               <HojeView
                 clinic={clinic}
                 catalogProcedures={procedures}
@@ -1214,6 +1223,7 @@ function MainCatalogApp() {
                 pacientes={allPatients}
                 clinic={clinic}
                 autor={autorDoLogin}
+                vePainel={ehZulia ? posso('painelFinanceiro') : isAdminUser}
                 ehAdmin={isAdminUser}
                 carregando={atendimentosCarregando}
                 naAbaDeOrcamentos={currentView === 'quotes'}
@@ -1239,6 +1249,7 @@ function MainCatalogApp() {
                 onSave={handleSaveClinic}
                 currentUserUid={authUser?.uid}
                 isAdminUser={isAdminUser}
+                onAbrirPaciente={(pacienteId) => navegar({ view: 'patients', pacienteId })}
                 onPapelDoLoginMudou={atualizarPapelDoLogin}
               />
             ) : currentView === 'agenda' ? (
@@ -1394,7 +1405,7 @@ function MainCatalogApp() {
             }
           }}
           onAbrirOrcamento={(quoteId) => navegar({ view: 'quotes', quoteId })}
-          onAcaoRapida={acaoRapida}
+          onAcaoRapida={criar}
         />
 
         {/* 7. "Criar → Novo relatório". Sempre montado: é ele que guarda a ficha em

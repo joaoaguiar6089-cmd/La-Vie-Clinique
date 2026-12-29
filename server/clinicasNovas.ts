@@ -51,6 +51,13 @@ export interface ClinicaCriada {
   loginJaExistia: boolean;
 }
 
+/**
+ * A versão da base com que uma clínica nasce (`{ versao }`). Quem grava é `scripts/ligar-funcoes.ts`,
+ * depois de preparar as que já existem: antes disso as regras publicadas podem ser as antigas, e uma
+ * clínica que nascesse na versão nova não conseguiria gravar custo nem histórico.
+ */
+export const DOCUMENTO_DA_BASE = 'plataforma/base';
+
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 
 /** Um id que ainda não existe. */
@@ -100,6 +107,7 @@ export async function criarClinica(zulia: AcessoDeServidor, pedido: PedidoDeClin
   const profissional = { id: `prof-${uid.slice(0, 8)}`, name: nomeDaAdmin, email, uid, isAdmin: true };
 
   const base = `clinicas/${id}`;
+  const versaoDaBase = Number((await zulia.db.doc(DOCUMENTO_DA_BASE).get()).data()?.versao) || 1;
   const lote = zulia.db.batch();
   lote.set(zulia.db.doc(base), {
     nome,
@@ -116,6 +124,7 @@ export async function criarClinica(zulia: AcessoDeServidor, pedido: PedidoDeClin
     // Os contadores do plano (ver src/utils/planos.ts). As sementes do primeiro login sobem os
     // procedimentos para 2.
     uso: { clientes: 0, procedimentos: 0 },
+    ...(versaoDaBase > 1 ? { versaoDaBase } : {}),
     ...(pedido.aceite ? { aceites: { termos: pedido.aceite } } : {}),
   });
   lote.set(zulia.db.doc(`${base}/clinic_settings/main_profile`), {

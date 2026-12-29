@@ -1,6 +1,7 @@
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { auth } from '../lib/firebase';
 import { mensagemDoLimite } from '../utils/planos';
+import type { Papel } from '../utils/funcoes';
 
 /**
  * Os logins da equipe na Zulia, pelo servidor (`/api/equipe`, ver `server/equipe.ts`).
@@ -9,8 +10,6 @@ import { mensagemDoLimite } from '../utils/planos';
  * grava. Por isso criar login, mudar o papel e desativar não acontecem mais no navegador como no
  * modo legado (`createProfessionalLogin`). Só a admin da clínica consegue: o servidor confere.
  */
-
-export type PapelNaClinica = 'admin' | 'profissional';
 
 export class ErroDaEquipe extends Error {
   constructor(
@@ -38,13 +37,13 @@ async function chamar<T>(rota: string, corpo: unknown): Promise<T> {
  * Cria o login (com a clínica e o papel) e manda o e-mail de definir a senha, que é o convite.
  * Devolve o uid.
  */
-export async function criarLoginNaClinica(email: string, papel: PapelNaClinica): Promise<string> {
+export async function criarLoginNaClinica(email: string, papel: Papel): Promise<string> {
   const { uid } = await chamar<{ uid: string }>('criar-login', { email: email.trim(), papel });
   await sendPasswordResetEmail(auth, email.trim());
   return uid;
 }
 
-export async function mudarPapelNaClinica(uid: string, papel: PapelNaClinica): Promise<void> {
+export async function mudarPapelNaClinica(uid: string, papel: Papel): Promise<void> {
   await chamar('mudar-papel', { uid, papel });
 }
 
@@ -63,7 +62,9 @@ export function mensagemDoErroDaEquipe(erro: unknown): string {
     case 'email-invalido':
       return 'O e-mail não parece válido. Confira e tente de novo.';
     case 'ultima-admin':
-      return 'A clínica precisa de ao menos uma admin. Torne outra pessoa admin antes.';
+      return 'A clínica precisa de ao menos uma administradora. Dê essa função a outra pessoa antes.';
+    case 'funcao-ainda-nao-disponivel':
+      return 'As funções Recepção e Financeiro ainda não foram ligadas nesta clínica. Avise o suporte.';
     case 'desativar-a-si-mesma':
       return 'Você não pode desativar o próprio login enquanto está usando ele.';
     case 'so-admin':

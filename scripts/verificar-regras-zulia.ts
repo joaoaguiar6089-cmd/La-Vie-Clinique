@@ -12,7 +12,10 @@
  *   3. Firestore: A não lê nem grava B; o anônimo só alcança as formas públicas; ninguém grava
  *      `clinicas/{c}` pelo navegador; o dono não lê nada pelo navegador (só pelo servidor).
  *   4. Storage: o mesmo.
- *   5. Apaga tudo o que criou (também no começo, se uma rodada anterior ficou pela metade).
+ *   5. As funções da equipe (recepção, financeiro) contra a tabela que as telas usam
+ *      (`src/utils/funcoes.ts`), os campos que saíram do documento comum, e o histórico, que
+ *      ninguém edita nem apaga.
+ *   6. Apaga tudo o que criou (também no começo, se uma rodada anterior ficou pela metade).
  *
  * Onde roda:
  *   npx tsx scripts/verificar-regras-zulia.ts
@@ -35,6 +38,7 @@ import {
   initializeFirestore,
   query,
   setDoc,
+  serverTimestamp,
   setLogLevel,
   terminate,
   updateDoc,
@@ -53,6 +57,7 @@ import {
   uploadBytes,
   type FirebaseStorage,
 } from 'firebase/storage';
+import { PAPEIS, podeFazer, type Papel, type Permissao } from '../src/utils/funcoes';
 import { abrirZulia, EMULADORES, pediuEmulador } from './zuliaAdmin';
 
 // Cada recusa das regras vira um aviso do SDK no console; aqui as recusas são o esperado.
@@ -104,6 +109,14 @@ const LOGINS: Login[] = [
       claims: { clinicaId: c, papel: 'profissional' },
     },
   ]),
+  // As funções novas da equipe, em A, e uma que não existe (uma claim errada não pode abrir nada).
+  ...(['recepcao', 'financeiro', 'gerente'] as const).map((papel) => ({
+    chave: `${papel}-teste-a`,
+    email: `${papel}-teste-a@${DOMINIO}`,
+    senha: senhaGerada(),
+    claims: { clinicaId: 'teste-a', papel },
+  })),
+  { chave: 'recepcao-teste-g', email: `recepcao-teste-g@${DOMINIO}`, senha: senhaGerada(), claims: { clinicaId: 'teste-g', papel: 'recepcao' } },
   { chave: 'dono', email: `dono@${DOMINIO}`, senha: senhaGerada(), claims: { donoDaPlataforma: true } },
   { chave: 'sem-clinica', email: `sem-clinica@${DOMINIO}`, senha: senhaGerada(), claims: null },
 ];
@@ -145,6 +158,18 @@ const limpar = async () => {
   }
 };
 
+/** O que é dado de saúde e o que é custo — o que a recepção não alcança. */
+const DE_SAUDE = ['evaluation_records', 'followup_records', 'followup_templates', 'patient_photos'] as const;
+const DE_CUSTO = [
+  'stock_costs',
+  'attendance_costs',
+  'attendance_materials',
+  'quote_costs',
+  'stock_lots',
+  'stock_types',
+  'purchase_orders',
+] as const;
+
 const IMAGEM = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
   'base64'
@@ -165,6 +190,8 @@ const preparar = async () => {
       situacao: 'ativa',
       criadaEm: agora,
       uso: { clientes: 1, procedimentos: 0 },
+      // A e B com a base preparada (custos e fotos à parte); G ainda como antes.
+      ...(c === 'teste-g' ? {} : { versaoDaBase: 2 }),
     });
     lote.set(zulia.db.doc(`${base}/patients/p1`), { nome: `Paciente de ${c}`, cpf: '00000000000' });
     lote.set(zulia.db.doc(`${base}/anamnesis_records/r1`), { pacienteId: 'p1', respostasGerais: {} });
@@ -182,6 +209,14 @@ const preparar = async () => {
       hora: '10:00',
       respostaPendente: false,
     });
+    for (const colecao of DE_SAUDE) lote.set(zulia.db.doc(`${base}/${colecao}/s1`), { pacienteId: 'p1' });
+    for (const colecao of DE_CUSTO) lote.set(zulia.db.doc(`${base}/${colecao}/c1`), { custoUnitario: 10 });
+    lote.set(zulia.db.doc(`${base}/stock_products/pd1`), { nome: 'Produto', unidade: 'ml', valorCliente: 20 });
+    lote.set(zulia.db.doc(`${base}/clinic_settings/google_agenda`), { contas: {} });
+    lote.set(zulia.db.doc(`${base}/attendances/at-simples`), { pacienteId: 'p1', status: 'agendado' });
+    lote.set(zulia.db.doc(`${base}/attendances/at-relatorio`), { pacienteId: 'p1', acompanhamentoPreenchidoEm: agora });
+    lote.set(zulia.db.doc(`${base}/attendances/at-materiais`), { pacienteId: 'p1', materiaisRegistradosEm: agora });
+    lote.set(zulia.db.doc(`${base}/audit_log/h1`), { em: new Date(), porUid: 'x', porNome: 'X', area: 'agenda', acao: 'criou', alvoId: 'a', resumo: 'r' });
     await lote.commit();
     await zulia.bucket.file(`${base}/acompanhamentos/foto.png`).save(IMAGEM, { contentType: 'image/png' });
     await zulia.bucket.file(`${base}/clinica/logo.png`).save(IMAGEM, { contentType: 'image/png' });
@@ -366,6 +401,145 @@ async function conferirSimulacoes(sessoes: Record<string, Sessao>) {
 }
 
 /**
+ * Cada função da equipe alcança o que `src/utils/funcoes.ts` diz às telas, nem mais nem menos: a
+ * tabela de lá é conferida contra as regras, permissão por permissão.
+ */
+async function conferirFuncoes(sessoes: Record<string, Sessao>) {
+  const base = 'clinicas/teste-a';
+  const daFuncao: Record<Papel, Sessao> = {
+    admin: sessoes['admin-teste-a'],
+    profissional: sessoes['prof-teste-a'],
+    recepcao: sessoes['recepcao-teste-a'],
+    financeiro: sessoes['financeiro-teste-a'],
+  };
+  for (const papel of PAPEIS) {
+    const s = daFuncao[papel];
+    const pode = (p: Permissao) => podeFazer(papel, p);
+    const nome = (texto: string, permitido: boolean) => `${s.nome} ${permitido ? '' : 'NÃO '}${texto}`;
+    const confere = (texto: string, permissao: Permissao, acao: () => Promise<unknown>) =>
+      espera(nome(texto, pode(permissao)), pode(permissao), acao);
+    console.log(`\nFunções — ${papel}`);
+
+    // Toda a equipe vê.
+    for (const caminho of ['patients', 'attendances', 'session_plans', 'procedures', 'stock_products', 'quotes', 'receipts'])
+      await espera(`${s.nome} lê ${caminho}`, true, listar(s, `${base}/${caminho}`));
+
+    await confere('marca um horário', 'agenda', gravar(s, `${base}/attendances/novo-${papel}`, { status: 'agendado' }));
+    await confere('edita o cadastro', 'agenda', gravar(s, `${base}/patients/p1`, { contato: papel }));
+    await confere('grava plano de sessões', 'agenda', gravar(s, `${base}/session_plans/${papel}`));
+    await confere('cria o link do agendamento', 'agenda', gravar(s, `${base}/appointment_links/${papel}`, { situacao: 'ativo' }));
+    await confere('lê a ligação com o Google Agenda', 'agenda', ler(s, `${base}/clinic_settings/google_agenda`));
+
+    await confere('lê a ficha de anamnese', 'saude', ler(s, `${base}/anamnesis_records/r1`));
+    await confere('lista as fichas de anamnese', 'saude', listar(s, `${base}/anamnesis_records`));
+    for (const colecao of DE_SAUDE) {
+      await confere(`lê ${colecao}`, 'saude', listar(s, `${base}/${colecao}`));
+      await confere(`grava ${colecao}`, 'saude', gravar(s, `${base}/${colecao}/novo-${papel}`));
+    }
+    await confere('arquiva um cadastro', 'saude', gravar(s, `${base}/patients/p1`, { arquivadoEm: papel }));
+    await confere('junta um cadastro', 'saude', gravar(s, `${base}/patients/p1`, { juntadoA: papel }));
+    await confere('exclui um cadastro', 'saude', apagar(s, `${base}/patients/nenhum`));
+    await confere('baixa a foto do acompanhamento', 'saude', baixar(s, `${base}/acompanhamentos/foto.png`));
+    await confere('envia foto do acompanhamento', 'saude', enviar(s, `${base}/acompanhamentos/de-${papel}.png`));
+
+    await confere('grava orçamento', 'vendas', gravar(s, `${base}/quotes/de-${papel}`, { numero: 2 }));
+    await confere('emite recibo', 'vendas', gravar(s, `${base}/receipts/de-${papel}`, { numero: 2 }));
+    await confere('usa a numeração', 'vendas', gravar(s, `${base}/counters/orcamentos`, { ultimo: 1 }));
+    await confere('anexa comprovante', 'vendas', enviar(s, `${base}/orcamentos/q1/comprovantes/${papel}.png`));
+
+    for (const colecao of DE_CUSTO) {
+      await confere(`lê ${colecao}`, 'custos', listar(s, `${base}/${colecao}`));
+      await confere(`grava ${colecao}`, 'custos', gravar(s, `${base}/${colecao}/novo-${papel}`));
+    }
+    await confere('edita produto do estoque', 'custos', gravar(s, `${base}/stock_products/pd1`, { nome: papel }));
+    await confere('muda o consumo padrão', 'custos', gravar(s, `${base}/procedure_consumption/${papel}`));
+    // Quem mexe na agenda grava o atendimento inteiro; o financeiro, só as marcas dos materiais.
+    await espera(`${s.nome} grava a marca dos materiais`, true, gravar(s, `${base}/attendances/at-materiais`, { materiaisSemValor: PAPEIS.indexOf(papel) + 1 }));
+    await confere('anexa pedido de compra', 'custos', enviar(s, `${base}/pedidos/ped-${papel}/p.png`));
+
+    await confere('edita o catálogo', 'catalogo', gravar(s, `${base}/procedures/de-${papel}`, { titulo: 'X' }));
+    await confere('edita a ficha-modelo', 'catalogo', gravar(s, `${base}/anamnesis_templates/t1`, { procedimentoNome: papel }));
+    await confere('edita o mapa do laser', 'catalogo', gravar(s, `${base}/clinic_settings/laser_body_map`, { por: papel }));
+
+    await confere('muda os Ajustes', 'administrar', gravar(s, `${base}/clinic_settings/main_profile`, { tagline: papel }));
+    await confere('muda o perfil público', 'administrar', gravar(s, `${base}/clinic_settings/public_profile`, { tagline: papel }));
+    await confere('lê o histórico', 'administrar', listar(s, `${base}/audit_log`));
+  }
+
+  const { recepcao, financeiro } = daFuncao;
+  console.log('\nFunções — os casos de fronteira');
+  await espera('recepção de A apaga um horário sem relatório nem materiais', true, apagar(recepcao, `${base}/attendances/at-simples`));
+  await espera('recepção de A NÃO apaga atendimento com relatório', false, apagar(recepcao, `${base}/attendances/at-relatorio`));
+  await espera('recepção de A NÃO apaga atendimento com materiais', false, apagar(recepcao, `${base}/attendances/at-materiais`));
+  await espera('financeiro de A NÃO remarca, nem junto com os materiais', false, gravar(financeiro, `${base}/attendances/at-materiais`, { materiaisSemValor: 9, hora: '10:00' }));
+  await espera('recepção de A NÃO lê o histórico pelo id', false, ler(recepcao, `${base}/audit_log/h1`));
+  await espera('recepção de A NÃO lista simulações, nem as próprias', false, () =>
+    getDocsFromServer(query(collection(recepcao.db, `${base}/cost_simulations`), where('criadoPorUid', '==', getAuth(recepcao.app).currentUser?.uid)))
+  );
+
+  const estranho = sessoes['gerente-teste-a'];
+  for (const caminho of ['patients', 'attendances', 'quotes', 'stock_costs', 'anamnesis_records', 'audit_log'])
+    await espera(`função que não existe NÃO lê ${caminho}`, false, listar(estranho, `${base}/${caminho}`));
+  await espera('função que não existe NÃO grava cadastro', false, gravar(estranho, `${base}/patients/intruso`));
+  await espera('função que não existe NÃO lê o documento da clínica', false, ler(estranho, base));
+}
+
+/** Com a base preparada, o custo e as fotos não voltam para o documento que toda a equipe lê. */
+async function conferirCamposAntigos(sessoes: Record<string, Sessao>) {
+  const adminA = sessoes['admin-teste-a'];
+  const adminG = sessoes['admin-teste-g'];
+  const casos: [string, string, Record<string, unknown>][] = [
+    ['o custo no produto', 'stock_products/antigo', { nome: 'X', custoUnitario: 5 }],
+    ['o custo na caixa do produto', 'stock_products/antigo-caixa', { nome: 'X', caixa: { unidades: 10, custo: 50 } }],
+    ['o custo no atendimento', 'attendances/antigo', { status: 'realizado', custoMateriais: 5 }],
+    ['as fotos no cadastro', 'patients/p1', { angulosAntesDepois: [{ id: 'a' }] }],
+  ];
+  console.log('\nBase preparada — o custo e as fotos não voltam ao documento que todas leem');
+  for (const [nome, caminho, dados] of casos) {
+    await espera(`base preparada: admin de A NÃO grava ${nome}`, false, gravar(adminA, `clinicas/teste-a/${caminho}`, dados));
+    await espera(`base antiga: a admin de G ainda grava ${nome}`, true, gravar(adminG, `clinicas/teste-g/${caminho}`, dados));
+  }
+  await espera('base preparada: a caixa sem custo passa', true, gravar(adminA, 'clinicas/teste-a/stock_products/caixa', { caixa: { unidades: 10 } }));
+  await espera('ninguém da equipe liga a versão da base', false, gravar(adminG, 'clinicas/teste-g', { versaoDaBase: 2 }));
+}
+
+async function conferirHistorico(sessoes: Record<string, Sessao>) {
+  const adminA = sessoes['admin-teste-a'];
+  const recepcao = sessoes['recepcao-teste-a'];
+  const adminB = sessoes['admin-teste-b'];
+  const { anonimo } = sessoes;
+  const base = 'clinicas/teste-a/audit_log';
+  const uidDe = (s: Sessao) => getAuth(s.app).currentUser?.uid || '';
+  const registro = (s: Sessao, mais: Record<string, unknown> = {}) => ({
+    em: serverTimestamp(),
+    porUid: uidDe(s),
+    porNome: s.nome,
+    area: 'agenda',
+    acao: 'criou',
+    alvoId: 'a1',
+    resumo: 'Agendou Limpeza de pele',
+    ...mais,
+  });
+  const criar = (s: Sessao, id: string, dados: Record<string, unknown>) => () => setDoc(doc(s.db, `${base}/${id}`), dados);
+
+  console.log('\nHistórico de alterações');
+  for (const chave of ['admin-teste-a', 'prof-teste-a', 'recepcao-teste-a', 'financeiro-teste-a'])
+    await espera(`${sessoes[chave].nome} registra o que fez`, true, criar(sessoes[chave], `de-${chave}`, registro(sessoes[chave])));
+  await espera('NÃO registra no nome de outra pessoa', false, criar(recepcao, 'falso', registro(recepcao, { porUid: uidDe(adminA) })));
+  await espera('NÃO registra com data escolhida', false, criar(recepcao, 'antigo', registro(recepcao, { em: new Date('2020-01-01') })));
+  await espera('NÃO registra na área da equipe, que é do servidor', false, criar(recepcao, 'equipe', registro(recepcao, { area: 'equipe' })));
+  await espera('NÃO registra campo desconhecido', false, criar(recepcao, 'a-mais', registro(recepcao, { cpf: '000' })));
+  await espera('NÃO registra texto sem fim', false, criar(recepcao, 'longo', registro(recepcao, { resumo: 'x'.repeat(501) })));
+  await espera('admin de A lê o histórico', true, listar(adminA, base));
+  await espera('admin de A NÃO edita um registro', false, gravar(adminA, `${base}/h1`, { resumo: 'outro' }));
+  await espera('admin de A NÃO apaga um registro', false, apagar(adminA, `${base}/h1`));
+  await espera('admin de A NÃO apaga nem o próprio', false, apagar(adminA, `${base}/de-admin-teste-a`));
+  await espera('admin de B NÃO lê o histórico de A', false, listar(adminB, base));
+  await espera('admin de B NÃO registra em A', false, criar(adminB, 'de-b', registro(adminB)));
+  await espera('anônimo NÃO registra', false, criar(anonimo, 'anonimo', registro(anonimo)));
+}
+
+/**
  * Cria (delta 1) ou exclui de vez (delta -1) um cadastro contado, com o contador da clínica no mesmo
  * lote — como o painel faz (`gravarCadastroContado` em src/services/databaseService.ts).
  */
@@ -392,7 +566,7 @@ async function conferirLimites(sessoes: Record<string, Sessao>) {
   await espera('gratuito: cliente nova SEM o contador é recusada', false, gravar(adminG, 'clinicas/teste-g/patients/sem-contador'));
   await espera('gratuito: cliente nova com o contador (2)', true, contado(adminG, 'teste-g', 'patients', 'c2'));
   await espera('gratuito: a profissional também cadastra, contando (3)', true, contado(profG, 'teste-g', 'patients', 'c3'));
-  await espera('gratuito: 4', true, contado(adminG, 'teste-g', 'patients', 'c4'));
+  await espera('gratuito: a recepção também, contando (4)', true, contado(sessoes['recepcao-teste-g'], 'teste-g', 'patients', 'c4'));
   await espera('gratuito: 5', true, contado(adminG, 'teste-g', 'patients', 'c5'));
   await espera('gratuito: a 6ª cliente é recusada', false, contado(adminG, 'teste-g', 'patients', 'c6'));
   await espera('gratuito: editar uma cliente que existe continua livre', true, gravar(adminG, 'clinicas/teste-g/patients/c2', { nome: 'Outro nome' }));
@@ -482,12 +656,17 @@ async function main() {
   sessoes['admin-teste-a'].nome = 'admin de A';
   sessoes['prof-teste-a'].nome = 'profissional de A';
   sessoes['admin-teste-b'].nome = 'admin de B';
+  sessoes['recepcao-teste-a'].nome = 'recepção de A';
+  sessoes['financeiro-teste-a'].nome = 'financeiro de A';
 
   try {
     await conferirFirestore(sessoes);
     await conferirSimulacoes(sessoes);
     await conferirLimites(sessoes);
     await conferirStorage(sessoes);
+    await conferirFuncoes(sessoes);
+    await conferirCamposAntigos(sessoes);
+    await conferirHistorico(sessoes);
   } finally {
     for (const s of Object.values(sessoes)) await fecharSessao(s);
     await zulia.db.doc('patients/raiz-teste').delete();

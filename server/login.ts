@@ -1,6 +1,7 @@
 import type { Request } from 'express';
 import { ehZulia } from '../src/lib/projetoFirebase';
 import { idDeClinicaValido } from '../src/utils/clinicas';
+import { papelValido, type Papel } from '../src/utils/funcoes';
 import { authAdmin } from './firebaseAdmin';
 
 /**
@@ -12,7 +13,7 @@ import { authAdmin } from './firebaseAdmin';
  * quem decide o acesso é a lista da equipe, como sempre.
  */
 
-export type Papel = 'admin' | 'profissional';
+export type { Papel };
 
 export interface LoginDoPainel {
   uid: string;
@@ -39,7 +40,7 @@ export const loginDasClaims = (claims: Record<string, unknown> & { uid: string; 
   uid: claims.uid,
   email: typeof claims.email === 'string' ? claims.email : null,
   clinicaId: idDeClinicaValido(claims.clinicaId) || null,
-  papel: claims.papel === 'admin' || claims.papel === 'profissional' ? claims.papel : null,
+  papel: papelValido(claims.papel),
   dono: claims.donoDaPlataforma === true,
   emailVerificado: claims.email_verified === true,
   autenticadoEm: typeof claims.auth_time === 'number' ? claims.auth_time * 1000 : undefined,

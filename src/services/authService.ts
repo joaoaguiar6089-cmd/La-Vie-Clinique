@@ -18,6 +18,7 @@ import { auth, firebaseConfig } from '../lib/firebase';
 import { definirClinicaAtual } from '../lib/estadoDaClinica';
 import { ehZulia } from '../lib/projetoFirebase';
 import { idDeClinicaValido } from '../utils/clinicas';
+import { papelValido, type Papel } from '../utils/funcoes';
 import { resetSharedSubscriptions } from './sharedSubscription';
 
 export function onAuthChange(callback: (user: User | null) => void): () => void {
@@ -118,7 +119,7 @@ export async function logout(): Promise<void> {
 /** O que as custom claims do login dizem, na Zulia (ver docs/zulia-plataforma.md). */
 export interface AcessoDaPlataforma {
   clinicaId: string | null;
-  papel: 'admin' | 'profissional' | null;
+  papel: Papel | null;
   dono: boolean;
 }
 
@@ -131,7 +132,7 @@ export async function lerAcessoDaPlataforma(user: User, forcar = false): Promise
   const { claims } = await user.getIdTokenResult(forcar);
   return {
     clinicaId: idDeClinicaValido(claims.clinicaId) || null,
-    papel: claims.papel === 'admin' || claims.papel === 'profissional' ? claims.papel : null,
+    papel: papelValido(claims.papel),
     dono: claims.donoDaPlataforma === true,
   };
 }
