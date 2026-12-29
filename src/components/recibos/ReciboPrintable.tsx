@@ -41,7 +41,7 @@ import {
   subtotalDoRecibo,
   valorPorExtenso,
 } from '../../utils/recibos';
-import { formatBRL } from '../../utils/formatters';
+import { formatBRL, formatarTelefone } from '../../utils/formatters';
 
 /**
  * Hífen que não quebra linha (U+2011) nos números em fonte sans — CPF, CNPJ, nº do orçamento. O
@@ -458,7 +458,7 @@ const Assinatura: React.FC<{ recibo: Recibo }> = ({ recibo }) => {
 
 const Rodape: React.FC<{ recibo: Recibo }> = ({ recibo }) => {
   const clinica = recibo.clinica;
-  const assinatura = [partesDoNomeDaClinica(clinica.name).curto, clinica.cityState, clinica.phone]
+  const assinatura = [partesDoNomeDaClinica(clinica.name).curto, clinica.cityState, formatarTelefone(clinica.phone)]
     .filter(Boolean)
     .join(' • ');
   return (

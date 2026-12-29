@@ -236,7 +236,7 @@ export const PerguntaAPergunta: React.FC<PerguntaAPerguntaProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Anamnese pergunta a pergunta"
-      className="fixed inset-0 z-[60] bg-ink text-cream flex flex-col animate-fadeIn"
+      className="fixed inset-0 z-[60] bg-ink text-cream flex flex-col"
     >
       <div className="shrink-0 pt-[max(10px,env(safe-area-inset-top))]">
         <div className="max-w-xl w-full mx-auto h-14 px-4 flex items-center gap-3">

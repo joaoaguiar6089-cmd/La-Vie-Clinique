@@ -172,7 +172,7 @@ export const ReciboPreviewModal: React.FC<ReciboPreviewModalProps> = ({
     'inline-flex items-center justify-center gap-2 h-10 px-4 rounded-full text-[13px] font-semibold whitespace-nowrap transition-colors disabled:opacity-50';
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 flex flex-col animate-fadeIn">
+    <div className="fixed inset-0 z-50 bg-black/70 flex flex-col animate-veu">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 sm:px-6 py-3.5 bg-ink shrink-0 pt-[max(14px,env(safe-area-inset-top))]">
         {/* No celular o título fica com a linha toda e os botões descem para a de baixo */}
         <div className="min-w-0 w-full sm:w-auto sm:flex-1">

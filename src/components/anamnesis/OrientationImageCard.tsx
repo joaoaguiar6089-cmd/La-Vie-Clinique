@@ -25,7 +25,7 @@ const OrientationImageLightbox: React.FC<OrientationImageLightboxProps> = ({ ima
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-[70] bg-black/92 flex flex-col animate-fadeIn print:hidden">
+    <div className="fixed inset-0 z-[70] bg-black/92 flex flex-col animate-veu print:hidden">
       <div className="flex items-center justify-between gap-3 px-4 py-3 shrink-0 border-b border-white/10">
         <span className="text-[14px] font-semibold text-white truncate">
           {image.titulo || 'Imagem orientativa'}

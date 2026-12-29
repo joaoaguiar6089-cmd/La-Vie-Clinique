@@ -123,7 +123,7 @@ export const QuotePreviewModal: React.FC<QuotePreviewModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 flex flex-col animate-fadeIn">
+    <div className="fixed inset-0 z-50 bg-black/70 flex flex-col animate-veu">
       <div className="flex items-center justify-between px-6 py-4 bg-ink shrink-0">
         <div>
           <p className="text-label font-semibold uppercase tracking-widest text-brand">

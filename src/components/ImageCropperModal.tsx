@@ -418,7 +418,7 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
   const displayH = work ? work.h * baseScale * view.zoom : 0;
 
   return (
-    <div className="fixed inset-0 z-70 overflow-y-auto bg-black/70 flex items-center justify-center p-3 sm:p-6 animate-fadeIn">
+    <div className="fixed inset-0 z-70 overflow-y-auto bg-black/70 flex items-center justify-center p-3 sm:p-6 animate-veu">
       <div className="w-full max-w-lg bg-surface rounded-sm border border-white/60 shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="flex items-start justify-between gap-3 px-4 py-3 border-b border-black/5 bg-white/70">

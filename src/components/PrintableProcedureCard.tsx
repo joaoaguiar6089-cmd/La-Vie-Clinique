@@ -14,7 +14,7 @@ import {
 import { Procedure, ClinicProfile } from '../types';
 import { resolverCamposDoLaser } from '../utils/laserAreas';
 import { ListaDeAreasEValores } from './laser/ListaDeAreasEValores';
-import { formatBRL } from '../utils/formatters';
+import { formatBRL, formatarTelefone } from '../utils/formatters';
 import { getCatalogPrice, formatDiscountPercent } from '../utils/catalogPricing';
 import { getProcedureDoctors } from '../utils/doctorHelpers';
 import { buildSingleProcedureWhatsAppUrl } from '../utils/exportHelpers';
@@ -322,7 +322,7 @@ export const PrintableProcedureCard: React.FC<PrintableProcedureCardProps> = ({
                 className="h-[46px] rounded-xl bg-brand text-white text-[14px] font-semibold flex items-center justify-center gap-2 whitespace-nowrap"
               >
                 <MessageCircle className="w-4 h-4 shrink-0" />
-                Agende pelo WhatsApp · {clinic.phone}
+                Agende pelo WhatsApp · {formatarTelefone(clinic.phone)}
               </div>
 
               <p className="flex items-center justify-center gap-4 text-[11px] text-muted">

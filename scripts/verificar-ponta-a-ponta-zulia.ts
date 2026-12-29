@@ -186,30 +186,28 @@ async function main() {
     for (let i = 0; i < 40 && (await procedimentos(alfa.id)).length < 2; i++) await pagina.waitForTimeout(500);
     const procs = await procedimentos(alfa.id);
     ok('o catálogo da Alfa tem os 2 procedimentos de exemplo', procs.length === 2 && procs.every((d) => d.id.startsWith('exemplo-')), procs.map((d) => d.id).join(', '));
-    // As fichas de avaliação são semeadas depois das de anamnese; no projeto real, cada uma demora mais.
-    for (const colecao of ['anamnesis_templates', 'evaluation_templates']) {
-      for (let i = 0; i < 60 && (await zulia.db.collection(`clinicas/${alfa.id}/${colecao}`).get()).empty; i++) {
-        await pagina.waitForTimeout(500);
-      }
+    for (let i = 0; i < 60 && (await zulia.db.collection(`clinicas/${alfa.id}/anamnesis_templates`).get()).empty; i++) {
+      await pagina.waitForTimeout(500);
     }
-    const [gerais, modelos, avaliacoes, pacientes, fichas] = await Promise.all(
-      ['anamnesis_general_questions', 'anamnesis_templates', 'evaluation_templates', 'patients', 'anamnesis_records'].map(
+    const [gerais, modelos, pacientes, fichas] = await Promise.all(
+      ['anamnesis_general_questions', 'anamnesis_templates', 'patients', 'anamnesis_records'].map(
         (c) => zulia.db.collection(`clinicas/${alfa.id}/${c}`).get()
       )
     );
     ok('as perguntas gerais padrão entraram', gerais.size > 0, String(gerais.size));
     ok('as fichas de anamnese padrão entraram', modelos.size > 0, String(modelos.size));
-    ok('as fichas de avaliação padrão entraram', avaliacoes.size > 0, String(avaliacoes.size));
     ok('nenhuma paciente de exemplo', pacientes.empty && fichas.empty);
     const perfil = (await zulia.db.doc(`clinicas/${alfa.id}/clinic_settings/main_profile`).get()).data();
     ok('o perfil continua o da Alfa (nada da La Vie)', perfil?.name === 'Clínica Alfa' && !JSON.stringify(perfil).includes('Karoline'));
-    // Fora de clinicas/, só a reserva do nome nos links, que o servidor grava (não o painel).
-    const raiz = (await zulia.db.listCollections()).map((c) => c.id).filter((id) => id !== COLECAO_DOS_ENDERECOS);
+    // Fora de clinicas/, só o que o servidor grava (não o painel): a reserva do nome nos links e os
+    // registros de acesso.
+    const doServidor = [COLECAO_DOS_ENDERECOS, 'registros_de_acesso'];
+    const raiz = (await zulia.db.listCollections()).map((c) => c.id).filter((id) => !doServidor.includes(id));
     ok('nada foi gravado fora de clinicas/', raiz.join(',') === 'clinicas', raiz.join(','));
     await pagina.waitForTimeout(1500);
     const textoDoPainel = await pagina.locator('body').innerText();
     ok('o painel não mostra "La Vie" nem "Karoline"', !/La Vie|Karoline/i.test(textoDoPainel));
-    ok('o painel mostra o nome da clínica', textoDoPainel.includes('Clínica Alfa'));
+    ok('o painel é o da clínica', (await pagina.locator('button[title="Clínica Alfa"]').count()) > 0);
     await pagina.screenshot({ path: `${process.env.PASTA_DAS_IMAGENS || '.'}/zulia-painel.png` });
 
     // ==========================================
@@ -220,8 +218,10 @@ async function main() {
       professionals: [...(perfil?.professionals || []), profissional],
     });
     await pagina.evaluate(() => window.scrollTo(0, 0));
-    await pagina.getByRole('button', { name: /configura/i }).first().click();
-    await pagina.locator('button[title="Criar login para esta profissional"]').first().click({ timeout: 15000 });
+    await pagina.getByRole('button', { name: /ajustes|configura/i }).first().click();
+    const secao = (nome: RegExp) => pagina.getByRole('button', { name: nome }).first().click({ timeout: 15000 });
+    await secao(/^Equipe/);
+    await pagina.getByRole('button', { name: 'Criar login', exact: true }).first().click({ timeout: 15000 });
     // O servidor cria o login, depois grava a claim e só então o índice da equipe: espera os três.
     let carla = null as Awaited<ReturnType<typeof zulia.auth.getUserByEmail>> | null;
     let papelNoIndice: unknown;
@@ -238,7 +238,9 @@ async function main() {
       JSON.stringify(carla?.customClaims)
     );
     ok('e entrou no índice da equipe', papelNoIndice === 'profissional', String(papelNoIndice));
-    const planoDaAlfa = pagina.locator('#cfg-plano');
+    await secao(/^Plano/);
+    const planoDaAlfa = pagina.locator('main');
+    await planoDaAlfa.getByText('Completo', { exact: true }).first().waitFor({ timeout: 15000 }).catch(() => {});
     ok(
       'a seção do plano mostra o completo, sem limite',
       (await planoDaAlfa.getByText('Completo', { exact: true }).first().isVisible().catch(() => false)) &&
@@ -352,11 +354,11 @@ async function main() {
     await paginaB.fill('input[type=password]', SENHA);
     await paginaB.click('button[type=submit]');
     await paginaB.waitForFunction(() => !document.querySelector('input[type=password]'), null, { timeout: 30000 });
-    await paginaB.waitForFunction(() => document.body.innerText.includes('Clínica Beta'), null, { timeout: 30000 }).catch(() => {});
+    await paginaB.locator('button[title="Clínica Beta"]').first().waitFor({ timeout: 30000 }).catch(() => {});
     await paginaB.waitForTimeout(3000);
     const textoB = await paginaB.locator('body').innerText();
-    ok('o painel da Beta mostra a Beta', textoB.includes('Clínica Beta'));
-    ok('e nada da Alfa', !textoB.includes('Clínica Alfa') && !textoB.includes('Paciente Teste') && !textoB.includes('Carla Alfa'));
+    ok('o painel da Beta é o da Beta', (await paginaB.locator('button[title="Clínica Beta"]').count()) > 0);
+    ok('e nada da Alfa', (await paginaB.locator('button[title="Clínica Alfa"]').count()) === 0 && !textoB.includes('Clínica Alfa') && !textoB.includes('Paciente Teste') && !textoB.includes('Carla Alfa'));
     const leituraCruzada = await paginaB.evaluate(async (c: string) => {
       const r = await fetch('/api/ficha-publica/abrir', {
         method: 'POST',

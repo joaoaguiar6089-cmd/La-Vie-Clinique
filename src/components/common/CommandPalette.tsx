@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { Patient, Procedure, Quote } from '../../types';
-import { formatBRL } from '../../utils/formatters';
+import { formatBRL, formatarTelefone } from '../../utils/formatters';
 
 /**
  * Busca global — achar qualquer paciente, procedimento, orçamento ou ação de qualquer tela.
@@ -138,7 +138,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         tipo: 'paciente',
         id: p.id,
         titulo: p.nome,
-        detalhe: p.contato || 'sem telefone no cadastro',
+        detalhe: formatarTelefone(p.contato) || 'sem telefone no cadastro',
       })
     );
 
@@ -214,7 +214,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex sm:items-start sm:justify-center sm:pt-[12vh] bg-black/50 animate-fadeIn"
+      className="fixed inset-0 z-[70] flex sm:items-start sm:justify-center sm:pt-[12vh] bg-black/50 animate-veu"
       role="dialog"
       aria-modal="true"
       aria-label="Busca global"

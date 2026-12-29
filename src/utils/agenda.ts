@@ -551,6 +551,30 @@ export const diasVisiveisDaSemana = (
   return visiveis.length > 0 ? visiveis : dias;
 };
 
+/**
+ * A frase que conta quais dias da semana ficaram de fora da grade, ou `''` quando nenhum ficou.
+ * Sem ela, a semana de segunda a sábado parecia erro: "cadê o domingo?".
+ *
+ * @param comFiltro a grade mostra só uma profissional ou uma sala — "nada marcado" vale só para ela.
+ */
+export const avisoDosDiasOcultos = (
+  semana: DataISO[],
+  visiveis: DataISO[],
+  comFiltro = false
+): string => {
+  const ocultos = semana.filter((d) => !visiveis.includes(d));
+  if (ocultos.length === 0) return '';
+  const nomes = ocultos.map((d) => {
+    const nome = new Date(`${d}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'long' });
+    return `${nome} (${d.slice(8, 10)}/${d.slice(5, 7)})`;
+  });
+  const lista = nomes.length === 1 ? nomes[0] : `${nomes.slice(0, -1).join(', ')} e ${nomes[nomes.length - 1]}`;
+  const frase = `${lista} não ${nomes.length === 1 ? 'aparece' : 'aparecem'}: a clínica não abre e não há nada marcado${
+    comFiltro ? ' neste filtro' : ''
+  }.`;
+  return frase.charAt(0).toUpperCase() + frase.slice(1);
+};
+
 // ==========================================
 // SOBREPOSIÇÃO
 // ==========================================

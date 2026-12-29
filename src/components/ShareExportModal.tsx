@@ -240,7 +240,7 @@ export const ShareExportModal: React.FC<ShareExportModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 flex items-center justify-center p-3 sm:p-6 animate-fadeIn">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 flex items-center justify-center p-3 sm:p-6 animate-veu">
       <div className="relative w-full max-w-5xl bg-surface rounded-sm overflow-hidden shadow-2xl border border-white/60 my-4 transition-all">
         {/* Header */}
         <div className="bg-ink text-line-soft px-6 py-4 flex items-center justify-between border-b border-white/10">

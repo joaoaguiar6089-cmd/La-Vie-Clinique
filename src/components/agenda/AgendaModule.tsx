@@ -34,6 +34,7 @@ import {
   salasDaClinica,
   deslocarDias,
   deslocarMeses,
+  avisoDosDiasOcultos,
   diasDaSemanaDe,
   diasDoMesDe,
   diasVisiveisDaSemana,
@@ -218,6 +219,10 @@ export const AgendaModule: React.FC<AgendaModuleProps> = ({
     // Domingo fechado e vazio não rouba largura das colunas que interessam.
     return diasVisiveisDaSemana(diasDaSemanaDe(dataFoco), visiveis, clinic);
   }, [visao, dataFoco, visiveis, clinic]);
+  const diasOcultos =
+    visao === 'semana'
+      ? avisoDosDiasOcultos(diasDaSemanaDe(dataFoco), dias, !!(filtroProfissionalId || filtroSalaId))
+      : '';
 
   /**
    * "3ª de 10" por atendimento.
@@ -728,6 +733,8 @@ export const AgendaModule: React.FC<AgendaModuleProps> = ({
         onFiltrarProfissional={setFiltroProfissionalId}
         onFiltrarSala={setFiltroSalaId}
       />
+
+      {diasOcultos && !carregando && <p className="text-[13px] text-muted">{diasOcultos}</p>}
 
       {carregando ? (
         <SkeletonAgenda />

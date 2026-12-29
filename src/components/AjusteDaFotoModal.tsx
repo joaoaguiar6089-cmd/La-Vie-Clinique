@@ -223,7 +223,7 @@ export const AjusteDaFotoModal: React.FC<AjusteDaFotoModalProps> = ({
     }`;
 
   return createPortal(
-    <div className="fixed inset-0 z-70 bg-black/75 flex items-stretch justify-center sm:p-5 animate-fadeIn">
+    <div className="fixed inset-0 z-70 bg-black/75 flex items-stretch justify-center sm:p-5 animate-veu">
       <div className="w-full max-w-6xl h-full sm:max-h-[920px] sm:my-auto bg-surface sm:rounded-xl shadow-2xl overflow-hidden flex flex-col">
         {/* Cabeçalho */}
         <div className="shrink-0 flex items-start justify-between gap-3 px-4 sm:px-5 py-3 border-b border-black/5 bg-white/70">

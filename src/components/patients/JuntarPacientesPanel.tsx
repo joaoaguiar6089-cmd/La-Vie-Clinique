@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Loader2, Merge } from 'lucide-react';
 import { Patient } from '../../types';
-import { formatCpf, formatDateOnly } from '../../utils/formatters';
+import { formatCpf, formatDateOnly, formatarTelefone } from '../../utils/formatters';
 import { LinhaDePaciente, pacienteProvisorio } from '../../utils/patientsPanel';
 import { motivoDeRepeticao, nomeCombina, ROTULO_DO_MOTIVO } from '../../utils/pacientesRepetidos';
 import {
@@ -61,7 +61,7 @@ const pacienteDaLinha = (l: LinhaDePaciente): Patient => l.patient || pacientePr
 const CartaoDoCadastro: React.FC<{ linha: LinhaDePaciente }> = ({ linha }) => {
   const p = pacienteDaLinha(linha);
   const dados = [
-    p.contato,
+    formatarTelefone(p.contato),
     p.cpf ? `CPF ${formatCpf(p.cpf)}` : null,
     p.dataNascimento ? `nasc. ${formatDateOnly(p.dataNascimento)}` : null,
   ].filter(Boolean);
@@ -288,7 +288,7 @@ export const JuntarPacientesPanel: React.FC<JuntarPacientesPanelProps> = ({
                           <span className="block text-[13px] text-ink-soft truncate">
                             {[
                               !l.patient ? 'sem cadastro' : null,
-                              l.contato,
+                              formatarTelefone(l.contato),
                               motivo ? ROTULO_DO_MOTIVO[motivo] : null,
                             ]
                               .filter(Boolean)

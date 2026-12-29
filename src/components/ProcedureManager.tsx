@@ -386,7 +386,7 @@ export const ProcedureManager: React.FC<ProcedureManagerProps> = ({
           <div className="fixed inset-0 z-40 bg-black/30 sm:bg-transparent" onClick={closeMenu} />
 
           {/* Mobile bottom sheet */}
-          <div className="sm:hidden fixed left-0 right-0 bottom-0 z-50 bg-white rounded-t-[22px] shadow-2xl pb-[max(16px,env(safe-area-inset-bottom))] animate-fadeIn">
+          <div className="sm:hidden fixed left-0 right-0 bottom-0 z-50 bg-white rounded-t-[22px] shadow-2xl pb-[max(16px,env(safe-area-inset-bottom))] animate-slideUpSheet">
             <div className="w-11 h-1 bg-[rgba(26,26,26,.15)] rounded-full mx-auto mt-3 mb-1" />
             <p className="px-5 pt-2 pb-1 text-[13px] text-muted font-medium truncate">
               {menuProcedure.title}

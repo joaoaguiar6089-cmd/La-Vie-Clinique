@@ -30,6 +30,7 @@ import { AcessoAoPainelView } from './components/auth/AcessoAoPainelView';
 import { AutorizarClaudeView } from './components/auth/AutorizarClaudeView';
 import { nomeDaClinica } from './utils/marca';
 import { ConfirmDialog, ConfirmRequest } from './components/ConfirmDialog';
+import { telaDoEndereco, useTelaNoEndereco } from './hooks/useTelaNoEndereco';
 import { CommandPalette, AcaoRapida } from './components/common/CommandPalette';
 import { HojeView } from './components/hoje/HojeView';
 import { BottomNav, AcaoDeCriacao } from './components/BottomNav';
@@ -56,8 +57,7 @@ import { ehAvaliacao, PROCEDIMENTO_AVALIACAO_ID } from './utils/procedimentoAval
 import type { AlvoDoPasso } from './components/linhaDoTempo/PainelDoEvento';
 import { SAMPLE_PROCEDURES, DEFAULT_CLINIC_PROFILE, INITIAL_CATEGORIES } from './data/initialData';
 import { PERFIL_EM_BRANCO } from './data/exemplosZulia';
-import { ClinicLogo } from './components/ClinicLogo';
-import { RefreshCw, Check, Loader2, AlertTriangle, AlertCircle } from 'lucide-react';
+import { Check, Loader2, AlertTriangle, AlertCircle } from 'lucide-react';
 import {
   seedInitialDataIfEmpty,
   seedAnamnesisInitialDataIfEmpty,
@@ -70,7 +70,6 @@ import {
   arquivarProcedimentosNoDb,
   publicarEspelhoPublicoSeMudou,
   salvarEnderecoPublicoDaClinica,
-  replaceAllProceduresWithOfficialPdfCatalog,
   subscribeToAnamnesisTemplates,
   subscribeToAttendances,
   subscribeToRespostasPendentes,
@@ -286,8 +285,10 @@ function MainCatalogApp() {
 
   // Navigation and Modals State
   // A tela inicial é a Hoje: quem abre o sistema de manhã quer saber o que tem pela frente,
-  // não o catálogo. Ela não custa leitura nenhuma — ver `HojeView`.
-  const [currentView, setCurrentView] = useState<AppView>('hoje');
+  // não o catálogo. Ela não custa leitura nenhuma — ver `HojeView`. Um endereço de tela
+  // (`/painel/agenda`, dos favoritos ou de recarregar a página) abre direto nela.
+  const [currentView, setCurrentView] = useState<AppView>(telaDoEndereco);
+  useTelaNoEndereco(currentView, setCurrentView, painelLiberado);
   const [selectedProcedureForDetails, setSelectedProcedureForDetails] = useState<Procedure | null>(null);
   const [selectedProcedureForEdit, setSelectedProcedureForEdit] = useState<Procedure | null>(null);
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
@@ -996,30 +997,6 @@ function MainCatalogApp() {
     }
   };
 
-  const handleResetToDefaultSamples = () => {
-    // O "catálogo oficial" é o da La Vie: na plataforma o botão nem aparece.
-    if (ehZulia) return;
-    setConfirmacao({
-      titulo: 'Restaurar o catálogo oficial?',
-      mensagem:
-        'Todos os procedimentos atuais são apagados e substituídos pelo catálogo oficial da Dra. Karoline Ferreira, e os dados da clínica voltam ao padrão. Qualquer edição feita no catálogo se perde.',
-      textoConfirmar: 'Restaurar catálogo',
-      onConfirmar: async () => {
-        try {
-          setSyncStatus('syncing');
-          setProcedures(SAMPLE_PROCEDURES);
-          setClinic(DEFAULT_CLINIC_PROFILE);
-          await replaceAllProceduresWithOfficialPdfCatalog();
-          setSyncStatus('synced');
-          showToast('Catálogo oficial sincronizado no Firebase com sucesso!');
-        } catch (err) {
-          console.error('Error resetting Firestore samples:', err);
-          showToast('Catálogo atualizado localmente.');
-        }
-      },
-    });
-  };
-
   const handleShareSingle = (procedure: Procedure) => {
     setSingleProcedureToExport(procedure);
     setIsExportModalOpen(true);
@@ -1179,9 +1156,14 @@ function MainCatalogApp() {
         {/* Coluna de conteúdo.
 
             `pb-barra-inferior` reserva, no celular, a altura da barra de baixo mais a faixa do
-            gesto do iPhone. Fica aqui, depois do rodapé, e não dentro de cada tela: assim nenhuma
-            tela nova precisa lembrar disso, e o rodapé também não termina escondido. */}
-        <div className="flex-1 min-w-0 flex flex-col pb-barra-inferior sm:pb-0">
+            gesto do iPhone. Fica aqui, e não dentro de cada tela: assim nenhuma tela nova precisa
+            lembrar disso. */}
+        <div
+          className={`flex-1 min-w-0 flex flex-col pb-barra-inferior ${
+            // Na Hoje o relevo do fundo vai até o fim da página; o respiro fica por conta da tela.
+            currentView === 'hoje' ? 'sm:pb-0' : 'sm:pb-16'
+          }`}
+        >
           {isQuotaExceeded && (
             <div className="bg-amber-50 border-b border-amber-200 px-4 py-3 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900">
               <div className="flex items-start sm:items-center gap-2.5">
@@ -1347,102 +1329,6 @@ function MainCatalogApp() {
               </div>
             ) : null}
           </main>
-
-          {/* Frosted Luxury Footer */}
-          {/* Na Hoje o relevo do fundo vai até o rodapé; o respiro fica por conta da própria tela. */}
-          <footer
-            className={`bg-ink text-line-soft border-t border-white/10 transition-all ${
-              currentView === 'hoje' ? '' : 'mt-16'
-            }`}
-          >
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-8 mb-8 pb-8 border-b border-white/10">
-                {/* Col 1: Brand */}
-                <div className="md:col-span-2 space-y-3">
-                  <div className="flex items-center gap-3">
-                    <ClinicLogo
-                      clinic={clinic}
-                      className="w-8 h-8 rounded-sm shrink-0"
-                      monogramClassName="bg-brand text-white font-serif-luxury text-sm font-bold shadow-sm"
-                    />
-                    <h3 className="font-serif-luxury text-xl font-medium tracking-tight text-white">
-                      {clinic.name}
-                    </h3>
-                  </div>
-                  <p className="text-xs text-gray-400 max-w-md leading-relaxed">
-                    {clinic.tagline}. Plataforma de catálogo editorial e compartilhamento inteligente de procedimentos em PDF e Imagem.
-                  </p>
-                  {clinic.professionals && clinic.professionals.length > 0 ? (
-                    <div className="flex flex-wrap gap-2 pt-1">
-                      {clinic.professionals.map((doc, dIdx) => (
-                        <span key={dIdx} className="text-label text-brand-light tracking-wider uppercase font-medium bg-white/5 px-2.5 py-1 rounded-xs border border-white/10">
-                          {doc.name} {doc.specialty || doc.title ? `• ${doc.specialty || doc.title}` : ''}
-                        </span>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-label text-brand tracking-wider uppercase font-medium">
-                      {clinic.professionalName} {clinic.professionalTitle ? `• ${clinic.professionalTitle}` : ''}
-                    </p>
-                  )}
-                </div>
-
-                {/* Col 2: Fast Navigation */}
-                <div>
-                  <h4 className="text-xs font-semibold uppercase tracking-widest text-brand mb-3">
-                    Navegação
-                  </h4>
-                  <ul className="space-y-2 text-xs text-gray-400">
-                    <li>
-                      <button
-                        onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-                        className="hover:text-white transition-colors"
-                      >
-                        Gerenciador de Procedimentos
-                      </button>
-                    </li>
-                    <li>
-                      <button onClick={() => setIsExportModalOpen(true)} className="hover:text-white transition-colors">
-                        Exportar Catálogo em PDF
-                      </button>
-                    </li>
-                    <li>
-                      <button onClick={() => navegar({ view: 'settings' })} className="hover:text-white transition-colors">
-                        Personalizar Dados da Clínica
-                      </button>
-                    </li>
-                  </ul>
-                </div>
-
-                {/* Col 3: Contact & Demo Actions */}
-                <div>
-                  <h4 className="text-xs font-semibold uppercase tracking-widest text-brand mb-3">
-                    Atendimento
-                  </h4>
-                  <p className="text-xs text-gray-400 mb-1">📱 {clinic.phone}</p>
-                  <p className="text-xs text-gray-400 mb-1">📸 {clinic.instagram}</p>
-                  <p className="text-xs text-gray-400 mb-3">{clinic.cityState}</p>
-                  {!ehZulia && (
-                    <button
-                      onClick={handleResetToDefaultSamples}
-                      className="text-label text-gray-500 hover:text-brand flex items-center gap-1 transition-colors uppercase tracking-wider"
-                      title="Restaurar dados de exemplo"
-                    >
-                      <RefreshCw className="w-3 h-3" /> Restaurar demonstração
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-gray-500">
-                <p>© {new Date().getFullYear()} {clinic.name}. Todos os direitos reservados.</p>
-                <div className="flex items-center space-x-2 text-brand">
-                  <div className="w-8 h-[1px] bg-brand/40"></div>
-                  <span className="text-label tracking-widest uppercase font-medium">Design Frosted Glass</span>
-                </div>
-              </div>
-            </div>
-          </footer>
         </div>
 
         {/* Modals & Drawers */}

@@ -5,6 +5,7 @@ import { ShareAnamnesisLinkModal } from './ShareAnamnesisLinkModal';
 import { ClipboardList, Camera, Download, Eye, FileText, Share2, Trash2 } from 'lucide-react';
 import { Avatar, CampoDeBusca, MenuDeAcoes } from '../common/Tinta';
 import { ListaSuspensa } from '../common/ListaSuspensa';
+import { formatarTelefone } from '../../utils/formatters';
 
 interface PatientHistoryViewProps {
   patients: Patient[];
@@ -46,12 +47,18 @@ export const PatientHistoryView: React.FC<PatientHistoryViewProps> = ({
     setShareModalOpen(true);
   };
 
+  // O telefone aparece formatado e fica gravado como foi digitado: a comparação é só dos números.
+  const digitosDaBusca = searchTerm.replace(/\D/g, '');
+  const combinaContato = (contato?: string) =>
+    !!contato &&
+    (contato.includes(searchTerm) || (!!digitosDaBusca && contato.replace(/\D/g, '').includes(digitosDaBusca)));
+
   // Filtered records
   const filteredRecords = records.filter((rec) => {
     const matchesSearch =
       rec.pacienteNome.toLowerCase().includes(searchTerm.toLowerCase()) ||
       rec.procedimentoNome.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (rec.pacienteContato && rec.pacienteContato.includes(searchTerm)) ||
+      combinaContato(rec.pacienteContato) ||
       (rec.profissionalNome && rec.profissionalNome.toLowerCase().includes(searchTerm.toLowerCase()));
 
     const matchesPatient =
@@ -64,7 +71,7 @@ export const PatientHistoryView: React.FC<PatientHistoryViewProps> = ({
   const filteredPatients = patients.filter((pat) => {
     return (
       pat.nome.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (pat.contato && pat.contato.includes(searchTerm)) ||
+      combinaContato(pat.contato) ||
       (pat.email && pat.email.toLowerCase().includes(searchTerm.toLowerCase()))
     );
   });
@@ -263,7 +270,7 @@ export const PatientHistoryView: React.FC<PatientHistoryViewProps> = ({
                     <p className="text-[16px] font-bold text-ink truncate">{pat.nome}</p>
                     <p className="text-[13px] text-ink-soft truncate">
                       {count} {count === 1 ? 'ficha' : 'fichas'}
-                      {pat.contato ? ` · ${pat.contato}` : ''}
+                      {pat.contato ? ` · ${formatarTelefone(pat.contato)}` : ''}
                     </p>
                   </div>
                 </div>

@@ -3,6 +3,7 @@ import type { ClinicProfile } from '../../types';
 import { ehZulia } from '../../lib/projetoFirebase';
 import { nomeDaClinica } from '../../utils/marca';
 import { LogoDaFolha, useMarcaDosDocumentos } from './MarcaDosDocumentos';
+import { formatarTelefone } from '../../utils/formatters';
 
 /**
  * O canto esquerdo do cabeçalho das fichas (anamnese, avaliação, relatório, ficha em branco): o
@@ -21,7 +22,7 @@ export const IdentificacaoDaClinica: React.FC<{
   const contato = [
     clinicProfile.address?.trim(),
     clinicProfile.cityState?.trim(),
-    clinicProfile.phone?.trim() ? `Tel: ${clinicProfile.phone.trim()}` : '',
+    clinicProfile.phone?.trim() ? `Tel: ${formatarTelefone(clinicProfile.phone)}` : '',
   ].filter(Boolean);
 
   return (

@@ -719,7 +719,7 @@ export const PhotoAnnotationEditor: React.FC<PhotoAnnotationEditorProps> = ({
     '[&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-brand [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-brand';
 
   return (
-    <div className="fixed inset-0 z-[80] bg-black/85 flex flex-col animate-fadeIn">
+    <div className="fixed inset-0 z-[80] bg-black/85 flex flex-col animate-veu">
       {/* ============ Header ============ */}
       <div className="relative px-4 sm:px-6 h-14 sm:h-auto sm:py-3.5 bg-ink text-white flex items-center justify-between gap-3 shrink-0 shadow-lg">
         {/* Mobile: close (44px) + centered title + Salvar */}

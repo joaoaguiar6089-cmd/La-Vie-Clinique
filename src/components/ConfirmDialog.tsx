@@ -73,7 +73,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ pedido, onFechar }
   return (
     <div
       /* z acima do SidePanel e do BottomSheet: é sempre a pergunta *sobre* o que está aberto. */
-      className="fixed inset-0 z-[80] bg-black/60 flex items-end sm:items-center justify-center sm:p-4 animate-fadeIn"
+      className="fixed inset-0 z-[80] bg-black/60 flex items-end sm:items-center justify-center sm:p-4 animate-veu"
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="confirm-dialog-titulo"

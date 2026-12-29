@@ -156,7 +156,7 @@ export const AgendaDetalheModal: React.FC<AgendaDetalheModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center sm:p-4 animate-fadeIn"
+      className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center sm:p-4 animate-veu"
       role="dialog"
       aria-modal="true"
       aria-labelledby="agenda-detalhe-titulo"
