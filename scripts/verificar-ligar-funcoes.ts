@@ -10,7 +10,7 @@
  */
 import { criarClinica, DOCUMENTO_DA_BASE } from '../server/clinicasNovas';
 import { emOrdem } from '../src/utils/firestoreShapes';
-import { ligarFuncoes, situacaoDaClinica } from './ligar-funcoes';
+import { clinicasQueExistem, ligarFuncoes, situacaoDaClinica } from './ligar-funcoes';
 import { abrirZulia } from './zuliaAdmin';
 
 let falhas = 0;
@@ -23,6 +23,8 @@ const igual = (a: unknown, b: unknown) => JSON.stringify(emOrdem(a)) === JSON.st
 const CLINICA = 'teste-ligar';
 const OUTRA = 'teste-ligar-outra';
 const NOVA = 'teste-ligar-nova';
+/** Só um documento solto: a clínica em si não existe. */
+const RESTO = 'teste-ligar-resto';
 const EMAIL = 'dona@ligar.invalid';
 
 const zulia = abrirZulia({ emulador: true });
@@ -30,7 +32,7 @@ const { db } = zulia;
 const base = `clinicas/${CLINICA}`;
 
 const limpar = async () => {
-  for (const c of [CLINICA, OUTRA, NOVA]) await db.recursiveDelete(db.doc(`clinicas/${c}`));
+  for (const c of [CLINICA, OUTRA, NOVA, RESTO]) await db.recursiveDelete(db.doc(`clinicas/${c}`));
   await db.doc(DOCUMENTO_DA_BASE).delete();
   const dona = await zulia.auth.getUserByEmail(EMAIL).catch(() => null);
   if (dona) await zulia.auth.deleteUser(dona.uid);
@@ -45,6 +47,7 @@ const semear = async () => {
   por(base, { nome: 'Clínica', situacao: 'ativa', plano: 'completo' });
   por(`clinicas/${OUTRA}`, { nome: 'Outra', situacao: 'ativa' });
   por(`clinicas/${OUTRA}/stock_products/x`, { nome: 'X', custoUnitario: 7 });
+  por(`clinicas/${RESTO}/patients/p`, { nome: 'Solta' });
   por(`${base}/stock_products/simples`, { nome: 'Agulha', unidade: 'un', custoUnitario: 0.1, valorCliente: 1, updatedAt: '2026-01-01' });
   por(`${base}/stock_products/caixa`, { nome: 'Toxina', custoUnitario: 12.35, caixa: { unidades: 100, custo: 1235, abreInteira: true } });
   por(`${base}/stock_products/sem-custo`, { nome: 'Brinde' });
@@ -87,6 +90,9 @@ async function main() {
     ok('soma o custo dos atendimentos', ensaio[1].total === centavos / 100 && ensaio[1].documentos === 425, `${ensaio[1].total}`);
     ok('conta as fotos', ensaio[2].total === 2 && ensaio[2].documentos === 2);
     ok('não gravou nada', (await db.collection(`${base}/stock_costs`).count().get()).data().count === 0);
+
+    const existentes = await clinicasQueExistem(db);
+    ok('lista as clínicas, e não o resto de uma apagada', existentes.includes(CLINICA) && existentes.includes(OUTRA) && !existentes.includes(RESTO));
 
     console.log('\nA troca');
     const r = await ligarFuncoes(db, CLINICA);
