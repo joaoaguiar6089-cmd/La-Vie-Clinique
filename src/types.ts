@@ -387,6 +387,7 @@ export interface ClinicProfile {
   mensagemDaAnamnese?: string;
   mensagemDoOrcamento?: string;
   mensagemDoRecibo?: string;
+  mensagemDoDocumento?: string;
   /**
    * **Legado.** O modelo da antiga mensagem de confirmação ("pode confirmar pra gente?") e o
    * interruptor de anexar o preparo a ela. A confirmação vai sempre pelo link do agendamento
@@ -417,6 +418,7 @@ export type AppView =
   | 'acompanhamento'
   | 'estoque'
   | 'quotes'
+  | 'documentos'
   | 'financeiro'
   | 'settings';
 
@@ -445,6 +447,8 @@ export interface PedidoDeNavegacao {
   filtro?: string;
   /** Orçamento a abrir na prévia, quando o destino é Orçamentos. */
   quoteId?: string;
+  /** Documento a abrir no detalhe, quando o destino é Documentos. */
+  documentoId?: string;
   /** Procedimento a abrir nos detalhes, quando o destino é o catálogo. */
   procedureId?: string;
   /** Atendimento a abrir no detalhe, quando o destino é a Agenda — o "Abrir na agenda" do painel. */
@@ -590,6 +594,8 @@ export interface TotaisDoArquivo {
   avaliacoes: number;
   relatorios: number;
   recibos: number;
+  /** Contratos, termos e outros documentos enviados. Ausente em quem foi arquivada antes deles. */
+  documentos?: number;
 }
 
 export interface Patient {
@@ -600,6 +606,8 @@ export interface Patient {
   genero?: PatientGender;
   cpf?: string;
   email?: string;
+  /** Rua, número, bairro, cidade — numa linha só, como sai no contrato. */
+  endereco?: string;
   observacoes?: string;
   /**
    * O antes e depois dela, um par de fotos por ângulo (frente, perfil...). A equipe escolhe cada
@@ -661,6 +669,11 @@ export interface FotoAntesDepois {
 
 export interface AnamnesisRecord extends MarcaDeArquivo {
   id: string;
+  /**
+   * O aceite do termo no último envio pelo link, gravado pelo servidor. A prova completa (texto,
+   * IP, aparelho) está em `document_acceptances/{id}`. Ausente nas fichas de antes do registro.
+   */
+  aceite?: AceiteDaFicha;
   pacienteId: string;
   pacienteNome: string;
   pacienteContato?: string;
@@ -1994,4 +2007,144 @@ export interface EvaluationRecord extends MarcaDeArquivo {
   preenchidoEm: string; // ISO do 1º salvamento
   createdAt: string;
   updatedAt?: string;
+}
+
+// ==========================================
+// DOCUMENTOS DA CLÍNICA (contrato, garantia, termo, orientações) — ver utils/documentosDaClinica.ts
+// ==========================================
+
+export type TipoDeDocumento = 'contrato' | 'garantia' | 'termo' | 'orientacoes' | 'outro';
+
+/**
+ * Como a cliente aceita: `simples` (marcar "li e aceito"), `reforcado` (o nome digitado e a
+ * assinatura com o dedo) ou `papel` (impresso, assinado à mão e anexado pela equipe).
+ */
+export type NivelDoAceite = 'simples' | 'reforcado' | 'papel';
+
+/** `document_templates/{id}`: o texto que a clínica reaproveita, com campos entre chaves. */
+export interface ModeloDeDocumento {
+  id: string;
+  nome: string;
+  tipo: TipoDeDocumento;
+  nivel: NivelDoAceite;
+  texto: string;
+  /** Ainda em rascunho: não aparece na hora de enviar um documento. */
+  rascunho: boolean;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+/**
+ * `correcao`: a cliente pediu para corrigir. `substituido`: uma versão nova foi enviada no lugar.
+ * Só o servidor tira um documento de `rascunho`.
+ */
+export type SituacaoDoDocumento = 'rascunho' | 'enviado' | 'correcao' | 'aceito' | 'cancelado' | 'substituido';
+
+/** Os dados da cliente como estavam quando o documento foi enviado — é com eles que ela se identifica. */
+export interface ClienteDoDocumento {
+  nome: string;
+  cpf?: string; // Só dígitos
+  dataNascimento?: string; // YYYY-MM-DD
+  endereco?: string;
+  contato?: string;
+  email?: string;
+}
+
+/**
+ * `documents/{id}`: um documento de uma cliente. O id é um `crypto.randomUUID()` — é ele que vai no
+ * link —, e enquanto for rascunho a equipe edita `textoBase` e `valores`. Ao enviar, o servidor
+ * preenche, congela o `texto` e calcula o `codigo`; daí em diante ninguém mais o altera.
+ */
+export interface DocumentoDaClinica extends MarcaDeArquivo {
+  id: string;
+  titulo: string;
+  tipo: TipoDeDocumento;
+  nivel: NivelDoAceite;
+  situacao: SituacaoDoDocumento;
+  /** 1, 2, 3… Cada correção gera uma versão, com outro id e outro link. */
+  versao: number;
+  versaoAnteriorId?: string;
+  modeloId?: string;
+  pacienteId: string;
+  pacienteNome: string;
+  orcamentoId?: string;
+  orcamentoNumero?: string;
+  /** O texto com os campos entre chaves (`{nome}`), como a equipe edita. */
+  textoBase: string;
+  /** O que a equipe preencheu à mão ou veio do orçamento: procedimentos, valor, pagamento. */
+  valores: Record<string, string>;
+  // ----- Daqui para baixo, só o servidor grava -----
+  /** O texto final, congelado no envio. */
+  texto?: string;
+  /** SHA-256 do título, da versão e do texto (ver `textoDoCodigo`). */
+  codigo?: string;
+  cliente?: ClienteDoDocumento;
+  clinica?: ReciboClinica;
+  enviadoEm?: string; // ISO
+  enviadoPorNome?: string;
+  pedidoDeCorrecao?: { texto: string; em: string };
+  aceitoEm?: string; // ISO
+  /** Como foi aceito de fato: um documento enviado pelo link pode acabar assinado no papel. */
+  aceitoComo?: NivelDoAceite;
+  canceladoEm?: string; // ISO
+  substituidoPor?: string;
+  createdAt: string;
+  updatedAt?: string;
+  criadoPorUid?: string;
+}
+
+/** Um arquivo do documento assinado no papel. */
+export interface ArquivoAssinado {
+  caminho: string; // No Storage, dentro da clínica
+  nome: string;
+  tipo: string; // MIME
+  tamanho: number;
+  /** SHA-256 do arquivo: prova que ele não foi trocado depois. */
+  codigo: string;
+  /** O servidor abriu o arquivo e conferiu o código, e não só recebeu o do navegador. */
+  conferido: boolean;
+}
+
+/**
+ * `document_acceptances/{id}`: a prova do aceite. Só o servidor grava, e ninguém altera nem apaga.
+ * Num documento, o id é o do documento; numa anamnese, um id próprio a cada envio.
+ */
+export interface ProvaDoAceite {
+  id: string;
+  tipo: 'documento' | 'ficha';
+  /** O documento ou a ficha aceita. */
+  documentoId: string;
+  pacienteId?: string;
+  titulo: string;
+  versao: number;
+  nivel: NivelDoAceite;
+  /** O texto exato que foi aceito, e o código dele. */
+  texto: string;
+  codigo: string;
+  nome: string;
+  cpf?: string;
+  em: string; // ISO, com a hora do servidor
+  /** Como se soube que era ela. */
+  identidade: 'cpf-e-nascimento' | 'link' | 'presencial';
+  ip?: string;
+  /** Todos os endereços por onde o pedido passou, como chegaram ao servidor. */
+  ipsDoCaminho?: string;
+  aparelho?: string;
+  // Reforçado
+  nomeDigitado?: string;
+  assinatura?: string; // PNG embutido (data URL)
+  // Papel
+  assinadoEm?: string; // YYYY-MM-DD
+  arquivos?: ArquivoAssinado[];
+  registradoPorNome?: string;
+  // Ficha
+  /** SHA-256 das respostas enviadas junto com o aceite. */
+  codigoDasRespostas?: string;
+}
+
+/** O resumo do aceite que fica na própria ficha de anamnese. */
+export interface AceiteDaFicha {
+  provaId: string;
+  em: string;
+  codigo: string;
 }

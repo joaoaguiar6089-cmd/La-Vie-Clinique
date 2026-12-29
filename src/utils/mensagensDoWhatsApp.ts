@@ -13,6 +13,7 @@ interface CamposPorMensagem {
   confirmacao: 'nome' | 'procedimento' | 'data' | 'hora' | 'clinica' | 'link' | 'maps';
   anamnese: 'nome' | 'procedimento' | 'profissional' | 'clinica' | 'link';
   orcamento: 'nome' | 'numero' | 'clinica' | 'link';
+  documento: 'nome' | 'documento' | 'clinica' | 'link';
   recibo: 'nome' | 'valor' | 'numero' | 'clinica';
 }
 
@@ -21,7 +22,12 @@ export type CampoDaMensagem = CamposPorMensagem[TipoDeMensagem];
 export type ValoresDaMensagem<T extends TipoDeMensagem> = Record<CamposPorMensagem[T], string>;
 
 /** Onde o texto de cada mensagem mora no perfil da clínica. */
-type CampoDoPerfil = 'mensagemDeConfirmacao' | 'mensagemDaAnamnese' | 'mensagemDoOrcamento' | 'mensagemDoRecibo';
+type CampoDoPerfil =
+  | 'mensagemDeConfirmacao'
+  | 'mensagemDaAnamnese'
+  | 'mensagemDoOrcamento'
+  | 'mensagemDoDocumento'
+  | 'mensagemDoRecibo';
 export type TextosDoPerfil = Pick<ClinicProfile, CampoDoPerfil>;
 
 interface ModeloDaMensagem<T extends TipoDeMensagem> {
@@ -85,6 +91,21 @@ export const MENSAGENS: { [T in TipoDeMensagem]: ModeloDaMensagem<T> } = {
       { campo: 'link', rotulo: 'Link do orçamento' },
     ],
     padrao: 'Olá, {nome}! Preparamos o seu orçamento (nº {numero}). É só abrir aqui: {link}',
+  },
+  documento: {
+    noPerfil: 'mensagemDoDocumento',
+    titulo: 'Documento para aceite',
+    quando: 'Abre no WhatsApp da cliente quando você envia um contrato, uma garantia ou um termo.',
+    campos: [
+      { campo: 'nome', rotulo: 'Nome da cliente' },
+      { campo: 'documento', rotulo: 'Nome do documento' },
+      { campo: 'clinica', rotulo: 'Nome da clínica' },
+      { campo: 'link', rotulo: 'Link do documento' },
+    ],
+    padrao:
+      'Oi, {nome}! Preparamos o documento *{documento}*, da {clinica}.\n\n' +
+      'Abra o link, confirme os seus dados e, se estiver tudo certo, dê o aceite por lá. ' +
+      'Se algo estiver errado, dá para pedir a correção na mesma página:\n{link}',
   },
   recibo: {
     noPerfil: 'mensagemDoRecibo',

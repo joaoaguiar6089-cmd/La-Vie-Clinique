@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarPlus,
   ClipboardCheck,
+  FileSignature,
   FileText,
   NotebookPen,
   Receipt,
@@ -52,6 +53,7 @@ const ACOES: { id: AcaoRapida; titulo: string; detalhe: string }[] = [
   { id: 'agendamento', titulo: 'Novo agendamento', detalhe: 'Marcar um horário na agenda' },
   { id: 'paciente', titulo: 'Nova paciente', detalhe: 'Cadastrar uma paciente' },
   { id: 'orcamento', titulo: 'Novo orçamento', detalhe: 'Montar um orçamento' },
+  { id: 'documento', titulo: 'Novo documento', detalhe: 'Contrato, garantia ou termo para a cliente aceitar' },
   { id: 'avaliacao', titulo: 'Agendar avaliação', detalhe: 'Um atendimento do procedimento Avaliação' },
   { id: 'relatorio', titulo: 'Novo relatório', detalhe: 'Registrar um atendimento' },
 ];
@@ -67,6 +69,7 @@ const ICONE_DA_ACAO: Record<AcaoRapida, React.ElementType> = {
   agendamento: CalendarPlus,
   paciente: UserPlus,
   orcamento: FileText,
+  documento: FileSignature,
   avaliacao: ClipboardCheck,
   relatorio: NotebookPen,
 };
@@ -167,6 +170,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           detalhe: `${q.pacienteNome} · ${formatBRL(q.total)}`,
         })
       );
+
+    // Os atalhos por último: quem digita "documento" ou "recibo" costuma querer começar um.
+    ACOES.filter((a) => possoCriar(a.id) && chave(`${a.titulo} ${a.detalhe}`).includes(t)).forEach((a) =>
+      fora.push({ tipo: 'acao', ...a })
+    );
 
     return fora;
   }, [termo, pacientes, procedimentos, orcamentos]);

@@ -178,9 +178,9 @@ async function main() {
     const procedimentos = async () => (await zulia.db.collection(`clinicas/${clinicaId}/procedures`).get()).docs;
     for (let i = 0; i < 60 && (await procedimentos()).length < 2; i++) await pagina.waitForTimeout(500);
     ok('as sementes entraram (os 2 procedimentos de exemplo)', (await procedimentos()).length === 2);
-    await pagina.waitForFunction(() => document.body.innerText.includes('Clínica Gama'), null, { timeout: 20000 }).catch(() => {});
-    const texto = await pagina.locator('body').innerText();
-    ok('o painel abre com o nome da clínica', texto.includes('Clínica Gama') && !texto.includes('Crie sua clínica'));
+    // No menu, a clínica aparece como o logo ou as iniciais: o nome é o do botão.
+    const comONome = await apareceu(pagina.getByRole('button', { name: 'Clínica Gama — ir para Hoje' }).first());
+    ok('o painel abre com o nome da clínica', comONome && !(await pagina.locator('body').innerText()).includes('Crie sua clínica'));
     ok(
       'nenhum erro de permissão no console',
       !errosDoConsole.some((e) => /permission|insufficient/i.test(e)),
@@ -214,12 +214,12 @@ async function main() {
     await pagina.keyboard.press('Escape');
     await zulia.db.doc(`clinicas/${clinicaId}`).update({ 'uso.clientes': 1 });
 
-    // A seção "Plano" das Configurações, para a admin.
+    // A seção "Plano" dos Ajustes, para a admin.
     await pagina.goto(SITE);
-    await pagina.getByRole('button', { name: /configura/i }).first().waitFor({ timeout: 30000 });
-    await pagina.getByRole('button', { name: /configura/i }).first().click();
-    const secaoDoPlano = pagina.locator('#cfg-plano');
-    ok('as Configurações mostram o plano gratuito', await apareceu(secaoDoPlano.getByText('Gratuito', { exact: true }).first()));
+    await pagina.getByRole('button', { name: 'Ajustes da clínica' }).click({ timeout: 30000 });
+    await pagina.getByRole('navigation', { name: 'Seções dos Ajustes' }).getByRole('button', { name: /^Plano/ }).click();
+    const secaoDoPlano = pagina.getByRole('main').last();
+    ok('os Ajustes mostram o plano gratuito', await apareceu(secaoDoPlano.getByText('Gratuito', { exact: true }).first()));
     // O painel mostra primeiro o que guardou no aparelho e logo depois o que vem do servidor.
     ok(
       'com o uso contra os limites',

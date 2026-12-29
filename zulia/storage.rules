@@ -121,6 +121,14 @@ service firebase.storage {
         allow delete: if equipe(c);
       }
 
+      // O documento assinado no papel (foto ou PDF, até 10 MB): só arquivo novo. Ele é parte da prova
+      // do aceite (ver `document_acceptances`), então ninguém o troca nem apaga pelo painel.
+      match /documentos/{documentoId}/assinados/{arquivo} {
+        allow get: if equipe(c);
+        allow create: if resource == null && equipe(c) && comprovanteValido();
+        allow update, delete: if false;
+      }
+
       // A foto ou o PDF de um pedido de compra do Estoque — mesmos limites do comprovante.
       match /pedidos/{pedidoId}/{arquivo} {
         allow get: if custos(c);

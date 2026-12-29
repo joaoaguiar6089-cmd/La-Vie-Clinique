@@ -14,7 +14,7 @@ import { subirImagemOuManter } from '../../services/imageStorage';
 import { mensagemDoErroDaFicha } from '../../services/fichaPublicaApi';
 import { resolveTemplatePhoto } from '../../utils/genderPhoto';
 import { resolveOrientationImage } from '../../utils/orientationImage';
-import { resolveConsentTerm } from '../../utils/consentTerm';
+import { DECLARACAO_DA_ANAMNESE, resolveConsentTerm, textoDoAceiteDaAnamnese } from '../../utils/consentTerm';
 import { clinicaAtual } from '../../lib/estadoDaClinica';
 import { linkDoAvisoDaClinica } from '../../utils/documentosLegais';
 import { isDuplicateIdentQuestion, isPatientQuestion } from '../../utils/anamnesisQuestions';
@@ -77,8 +77,11 @@ interface OnlinePatientAnamnesisFormProps {
    * Grava o cadastro e a ficha juntos e devolve a ficha como ficou no banco. Na página pública isto
    * vai para o servidor (`salvarFichaPublica`), que gera os ids e só aceita o que a paciente
    * preenche — por isso a ficha devolvida, e não a montada aqui, é a que segue para `onSaved`.
+   *
+   * `textoAceito` é o termo como estava nesta tela: o servidor confere com o da clínica e guarda a
+   * prova do aceite.
    */
-  onSubmit: (patient: Patient, record: AnamnesisRecord) => Promise<AnamnesisRecord>;
+  onSubmit: (patient: Patient, record: AnamnesisRecord, textoAceito: string) => Promise<AnamnesisRecord>;
   onSaved: (record: AnamnesisRecord) => void;
 }
 
@@ -186,8 +189,9 @@ export const OnlinePatientAnamnesisForm: React.FC<OnlinePatientAnamnesisFormProp
 
   const nomesDasAreasSelecionadas = listarNomesDeAreas(refsDasAreas);
 
-  // Consent checkbox — already implicitly given on a prior save
-  const [termoAceito, setTermoAceito] = useState(isEditing);
+  // Cada envio tem o aceite dele, inclusive o de quem volta para corrigir a ficha: a caixa nunca
+  // vem marcada, porque o que fica guardado como prova é ela ter marcado.
+  const [termoAceito, setTermoAceito] = useState(false);
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -397,9 +401,10 @@ export const OnlinePatientAnamnesisForm: React.FC<OnlinePatientAnamnesisFormProp
         createdAt: existingRecord?.createdAt || new Date().toISOString(),
       };
 
-      const salva = await onSubmit(patientDoc, record);
+      const salva = await onSubmit(patientDoc, record, textoDoAceiteDaAnamnese(template));
 
       if (isEditing) {
+        setTermoAceito(false);
         setJustSaved(true);
         setTimeout(() => setJustSaved(false), 3000);
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -840,10 +845,7 @@ export const OnlinePatientAnamnesisForm: React.FC<OnlinePatientAnamnesisFormProp
               </div>
 
               <p className="text-[13px] text-ink-soft leading-relaxed">
-                Declaro que todas as informações prestadas nesta ficha de anamnese são verdadeiras e completas, não
-                tendo omitido nenhum dado relevante sobre histórico de saúde, uso de medicamentos, alergias ou
-                procedimentos anteriores. Autorizo a clínica a utilizar essas informações estritamente para fins de
-                planejamento e execução do meu tratamento estético.
+                {DECLARACAO_DA_ANAMNESE}
               </p>
               <p className="text-[12.5px] text-muted leading-relaxed">
                 Veja como a clínica cuida dos seus dados no{' '}

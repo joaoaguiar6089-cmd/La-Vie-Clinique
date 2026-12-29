@@ -93,7 +93,7 @@ const SECOES: Record<IdDaSecao, { rotulo: string; descricao: string; icone: Reac
   contato: { rotulo: 'Contato e endereço', descricao: 'WhatsApp, endereço, Google Maps e CNPJ', icone: Phone },
   equipe: { rotulo: 'Equipe', descricao: 'Pessoas, funções e logins de acesso', icone: Stethoscope },
   historico: { rotulo: 'Histórico', descricao: 'Quem mudou o quê, e quando', icone: History },
-  documentos: { rotulo: 'Documentos (PDF)', descricao: 'Cor, fontes e logo do orçamento, recibo e fichas', icone: FileText },
+  documentos: { rotulo: 'Aparência dos PDFs', descricao: 'Cor, fontes e logo do orçamento, recibo e fichas', icone: FileText },
   catalogo: { rotulo: 'Catálogo', descricao: 'Textos do catálogo em PDF', icone: Sparkles },
   agenda: { rotulo: 'Agenda', descricao: 'Horários, grade, salas e Google Agenda', icone: CalendarDays },
   mensagens: { rotulo: 'Mensagens', descricao: 'Textos que vão no WhatsApp', icone: MessageCircle },
@@ -103,7 +103,7 @@ const SECOES: Record<IdDaSecao, { rotulo: string; descricao: string; icone: Reac
 
 const GRUPOS: { titulo: string; secoes: IdDaSecao[] }[] = [
   { titulo: 'Clínica', secoes: ['plano', 'identidade', 'contato', 'equipe', 'historico'] },
-  { titulo: 'Documentos', secoes: ['documentos', 'catalogo'] },
+  { titulo: 'PDFs', secoes: ['documentos', 'catalogo'] },
   { titulo: 'Atendimento', secoes: ['agenda', 'mensagens'] },
   { titulo: 'App e dados', secoes: ['celular', 'dados'] },
 ];

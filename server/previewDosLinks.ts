@@ -41,7 +41,7 @@ const PRAZO_DA_LEITURA_MS = 2500;
 const MAX_NO_CACHE = 500;
 
 /** Documento e campos a ler, por tipo de link. */
-const ONDE_LER: Record<FonteDoLink, { colecao: string; campos: string[] }> = {
+const ONDE_LER: Record<Exclude<FonteDoLink, 'documento'>, { colecao: string; campos: string[] }> = {
   'anamnese-modelo': { colecao: 'anamnesis_templates', campos: ['procedimentoNome'] },
   'anamnese-ficha': { colecao: 'anamnesis_records', campos: ['procedimentoNome'] },
   agendamento: {
@@ -117,7 +117,7 @@ export const criarResolvedorDePreview = (opcoes: OpcoesDoResolvedor = {}) => {
     return decodificarCampos(corpo.fields);
   };
 
-  const lerDocumento = (fonte: FonteDoLink, clinicaId: string | null, id: string) =>
+  const lerDocumento = (fonte: Exclude<FonteDoLink, 'documento'>, clinicaId: string | null, id: string) =>
     lerCampos(caminhoDaColecao(clinicaId, ONDE_LER[fonte].colecao), id, ONDE_LER[fonte].campos);
 
   /**
@@ -140,7 +140,7 @@ export const criarResolvedorDePreview = (opcoes: OpcoesDoResolvedor = {}) => {
     return nome;
   };
 
-  const montar = (fonte: FonteDoLink, dados: Record<string, any>, nome?: string): PreviewDoLink => {
+  const montar = (fonte: Exclude<FonteDoLink, 'documento'>, dados: Record<string, any>, nome?: string): PreviewDoLink => {
     switch (fonte) {
       case 'anamnese-modelo':
       case 'anamnese-ficha':
@@ -179,26 +179,27 @@ export const criarResolvedorDePreview = (opcoes: OpcoesDoResolvedor = {}) => {
     if (clinicaId === undefined) return previewGenerico(link.fonte);
     const nome = await nomeDaClinica(clinicaId);
 
-    // Id que não parece id nem chega ao banco.
-    if (!link.id) return previewGenerico(link.fonte, nome);
+    // Id que não parece id nem chega ao banco. O documento só abre com CPF: o cartão não diz nada dele.
+    const { fonte } = link;
+    if (!link.id || fonte === 'documento') return previewGenerico(fonte, nome);
 
-    const chave = `${clinicaId ?? ''}:${link.fonte}:${link.id}`;
+    const chave = `${clinicaId ?? ''}:${fonte}:${link.id}`;
     const guardado = cache.get(chave);
     if (guardado && guardado.ate > agora()) return guardado.preview;
 
     try {
-      const dados = await lerDocumento(link.fonte, clinicaId, link.id);
+      const dados = await lerDocumento(fonte, clinicaId, link.id);
       if (!dados) {
-        const preview = previewGenerico(link.fonte, nome);
+        const preview = previewGenerico(fonte, nome);
         guardar(chave, preview, NAO_ACHADO_POR_MS);
         return preview;
       }
-      const preview = montar(link.fonte, dados, nome);
+      const preview = montar(fonte, dados, nome);
       guardar(chave, preview, ACHADO_POR_MS);
       return preview;
     } catch (erro) {
-      console.warn(`[preview] ${link.fonte} indisponível:`, erro instanceof Error ? erro.message : erro);
-      const preview = previewGenerico(link.fonte, nome);
+      console.warn(`[preview] ${fonte} indisponível:`, erro instanceof Error ? erro.message : erro);
+      const preview = previewGenerico(fonte, nome);
       guardar(chave, preview, NAO_ACHADO_POR_MS);
       return preview;
     }

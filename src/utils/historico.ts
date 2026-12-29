@@ -141,6 +141,7 @@ const CAMPOS_DO_CADASTRO: CampoComparado<Partial<Patient>>[] = [
   { rotulo: 'Data de nascimento', ler: (p) => p.dataNascimento },
   { rotulo: 'E-mail', ler: (p) => p.email },
   { rotulo: 'Gênero', ler: (p) => p.genero },
+  { rotulo: 'Endereço', ler: (p) => p.endereco },
   { rotulo: 'Observações', ler: (p) => p.observacoes },
 ];
 
@@ -406,7 +407,7 @@ const CAMPOS_DOS_AJUSTES: CampoComparado<ClinicProfile>[] = [
   doPerfil('Aparência dos PDFs', 'corDosDocumentos', 'fontesDosDocumentos', 'logoNosDocumentos'),
   doPerfil('Padrões do orçamento', 'quoteValidityDays', 'quoteCombinedDiscountPerItem', 'quoteCombinedDiscountCap', 'quoteLegalNotice', 'quoteOpeningTemplate'),
   doPerfil('Agenda e salas', 'agendaExpediente', 'agendaIntervaloMin', 'agendaSalas'),
-  doPerfil('Mensagens do WhatsApp', 'mensagemDeConfirmacao', 'mensagemDaAnamnese', 'mensagemDoOrcamento', 'mensagemDoRecibo'),
+  doPerfil('Mensagens do WhatsApp', 'mensagemDeConfirmacao', 'mensagemDaAnamnese', 'mensagemDoOrcamento', 'mensagemDoDocumento', 'mensagemDoRecibo'),
 ];
 
 export function entradaDosAjustes(antes: ClinicProfile, depois: ClinicProfile): EntradaDoHistorico | null {

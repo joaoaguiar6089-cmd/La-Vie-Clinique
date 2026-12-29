@@ -4,6 +4,7 @@ import { baseComFuncoes } from '../lib/estadoDaClinica';
 import { ArquivoDoZip, montarZip } from '../utils/zip';
 import { baixarArquivo } from '../utils/exportHelpers';
 import { formatCpf } from '../utils/formatters';
+import { urlDoArquivo } from './comprovantes';
 
 /**
  * A cópia dos dados da clínica — o que os Termos (15.1) e o Acordo de Tratamento de Dados (10.1)
@@ -38,6 +39,9 @@ export const COLECOES_DA_CLINICA: { nome: string; rotulo: string }[] = [
   { nome: 'quotes', rotulo: 'Orçamentos' },
   { nome: 'quote_costs', rotulo: 'Custos estimados dos orçamentos' },
   { nome: 'receipts', rotulo: 'Notas de recibo' },
+  { nome: 'documents', rotulo: 'Contratos, garantias e termos das clientes' },
+  { nome: 'document_acceptances', rotulo: 'Registros de aceite (documentos e anamneses)' },
+  { nome: 'document_templates', rotulo: 'Modelos de documento' },
   { nome: 'appointment_links', rotulo: 'Links de confirmação de agendamento' },
   { nome: 'procedures', rotulo: 'Catálogo de procedimentos' },
   { nome: 'anamnesis_templates', rotulo: 'Modelos de ficha de anamnese' },
@@ -73,6 +77,8 @@ const COLECOES_DA_PACIENTE = [
   'quotes',
   'receipts',
   'attendance_materials',
+  'documents',
+  'document_acceptances',
 ];
 
 /**
@@ -222,10 +228,10 @@ function planilhas(dados: Record<string, Documento[]>): ArquivoDoZip[] {
     saida.push({
       caminho: 'planilhas/pacientes.csv',
       dados: planilha(
-        ['Id', 'Nome', 'Telefone', 'Nascimento', 'Gênero', 'CPF', 'E-mail', 'Observações', 'Cadastrada em', 'Arquivada em'],
+        ['Id', 'Nome', 'Telefone', 'Nascimento', 'Gênero', 'CPF', 'E-mail', 'Endereço', 'Observações', 'Cadastrada em', 'Arquivada em'],
         pacientes
           .filter((p) => !p.juntadoA)
-          .map((p) => [p.id, s(p, 'nome'), s(p, 'contato'), s(p, 'dataNascimento'), s(p, 'genero'), s(p, 'cpf') ? formatCpf(s(p, 'cpf')) : '', s(p, 'email'), s(p, 'observacoes'), s(p, 'createdAt'), s(p, 'arquivadoEm')])
+          .map((p) => [p.id, s(p, 'nome'), s(p, 'contato'), s(p, 'dataNascimento'), s(p, 'genero'), s(p, 'cpf') ? formatCpf(s(p, 'cpf')) : '', s(p, 'email'), s(p, 'endereco'), s(p, 'observacoes'), s(p, 'createdAt'), s(p, 'arquivadoEm')])
       ),
     });
   }
@@ -415,6 +421,25 @@ export async function montarCopia(opcoes: {
   };
 }
 
+/**
+ * O documento assinado no papel é guardado só pelo caminho, sem link. Aqui cada arquivo ganha o dele,
+ * para entrar na cópia como os outros. Devolve os que não puderam ser lidos.
+ */
+async function porLinkNosAssinados(provas: Documento[] = []): Promise<string[]> {
+  const faltaram: string[] = [];
+  for (const prova of provas) {
+    for (const arquivo of (Array.isArray(prova.arquivos) ? prova.arquivos : []) as { caminho?: string; url?: string }[]) {
+      if (!arquivo.caminho) continue;
+      try {
+        arquivo.url = await urlDoArquivo(arquivo.caminho);
+      } catch {
+        faltaram.push(`arquivos/${arquivo.caminho.replace(/^clinicas\/[^/]+\//, '')}`);
+      }
+    }
+  }
+  return faltaram;
+}
+
 async function montarEBaixar(opcoes: {
   titulo: string;
   nomeDoZip: string;
@@ -423,7 +448,8 @@ async function montarEBaixar(opcoes: {
   comArquivos: boolean;
   aoProgredir?: (p: ProgressoDaCopia) => void;
 }): Promise<ResumoDaCopia> {
-  const { zip, resumo } = await montarCopia(opcoes);
+  const semLink = opcoes.comArquivos ? await porLinkNosAssinados(opcoes.dados.document_acceptances) : [];
+  const { zip, resumo } = await montarCopia({ ...opcoes, faltaram: [...opcoes.faltaram, ...semLink] });
   baixarArquivo(zip, opcoes.nomeDoZip);
   return resumo;
 }

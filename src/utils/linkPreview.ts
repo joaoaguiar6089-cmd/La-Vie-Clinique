@@ -25,7 +25,7 @@ import { MARCA_DA_PLATAFORMA } from './marca';
 export const NOME_DA_CLINICA = 'La Vie Clinique';
 
 /** O que o link abre — e, com isso, de onde sai o título. */
-export type FonteDoLink = 'anamnese-modelo' | 'anamnese-ficha' | 'agendamento' | 'orcamento';
+export type FonteDoLink = 'anamnese-modelo' | 'anamnese-ficha' | 'agendamento' | 'orcamento' | 'documento';
 
 export interface LinkIdentificado {
   fonte: FonteDoLink;
@@ -61,7 +61,7 @@ const limitar = (texto: string, max: number): string =>
 
 /**
  * Qual link é este, a partir do `?...` da URL. Na mesma ordem em que o `App.tsx` escolhe a tela:
- * ficha de anamnese, orçamento, agendamento. `null` para o catálogo e qualquer endereço sem esses
+ * ficha de anamnese, orçamento, agendamento, documento. `null` para o catálogo e qualquer endereço sem esses
  * parâmetros — esses ficam com o título padrão do `index.html`.
  */
 export const identificarLink = (search: string): LinkIdentificado | null => {
@@ -80,6 +80,7 @@ export const identificarLink = (search: string): LinkIdentificado | null => {
   }
   if (presente('orcamento')) return { fonte: 'orcamento', id: valor('orcamento') };
   if (presente('agendamento')) return { fonte: 'agendamento', id: valor('agendamento') };
+  if (presente('documento')) return { fonte: 'documento', id: valor('documento') };
   return null;
 };
 
@@ -105,6 +106,13 @@ export const previewGenerico = (fonte: FonteDoLink, nomeDaClinica?: string): Pre
       return {
         titulo: `Orçamento - ${clinica}`,
         descricao: `${clinica} · Veja os detalhes do seu orçamento.`,
+        site,
+      };
+    // Sempre genérico: o documento só abre com CPF, e o cartão fica à vista na conversa.
+    case 'documento':
+      return {
+        titulo: `Documento - ${clinica}`,
+        descricao: `${clinica} · Confira os seus dados e dê o aceite.`,
         site,
       };
   }

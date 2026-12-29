@@ -23,7 +23,7 @@ import { AvisoTinta, CampoTinta, Chip, INPUT_TINTA, RotuloTinta } from '../commo
 
 /**
  * Ajustes → Mensagens: os textos que a clínica manda pelo WhatsApp — a confirmação do agendamento,
- * a ficha de anamnese, o orçamento e o recibo.
+ * a ficha de anamnese, o orçamento, o documento para aceite e o recibo.
  *
  * A prévia é montada pela mesma função do envio (`montarMensagem`), com uma cliente de exemplo: o
  * que aparece ali é o que chega. Nada é gravado até o "Salvar" da página.
@@ -61,6 +61,13 @@ const mensagemDeExemplo = (tipo: TipoDeMensagem, perfil: ClinicProfile): string 
         numero: `${hojeISO().slice(0, 4)}-0148`,
         clinica,
         link: buildPublicLink(perfil, { orcamento: 'exemplo' }),
+      });
+    case 'documento':
+      return montarMensagem('documento', perfil, {
+        nome,
+        documento: 'Contrato de prestação de serviços',
+        clinica,
+        link: buildPublicLink(perfil, { documento: 'exemplo' }),
       });
     case 'recibo':
       return montarMensagem('recibo', perfil, {

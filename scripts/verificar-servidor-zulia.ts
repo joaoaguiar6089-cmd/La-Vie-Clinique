@@ -28,7 +28,11 @@ import { criarRotasDoDono } from '../server/dono';
 import { criarRotasGoogleAgenda, cifrar } from '../server/googleAgenda';
 import { loginDasClaims, verificarLogin } from '../server/login';
 import { clinicaDoPedido, caminhoDaColecao } from '../server/clinicas';
+import { textoDoAceiteDaAnamnese } from '../src/utils/consentTerm';
 import { CLINICA_DOS_LINKS_ANTIGOS, clinicaDoLink, gerarIdDeClinica, idDeClinicaValido } from '../src/utils/clinicas';
+
+/** O aceite que a página da cliente manda com a ficha (os modelos daqui não têm termo próprio). */
+const aceite = { aceito: true, texto: textoDoAceiteDaAnamnese(null) };
 
 let falhas = 0;
 const ok = (nome: string, condicao: boolean, extra = '') => {
@@ -191,6 +195,7 @@ async function main() {
       anamnese: 'tpl-botox',
       dadosPaciente: { nome: 'Nova de B' },
       dadosFicha: { respostasGerais: { g1: 'sim' }, respostasEspecificas: {} },
+      aceite,
     });
     ok('salvar cria a ficha na clínica do link', salva.status === 200 && typeof salva.json.ficha?.id === 'string');
     const id = salva.json.ficha?.id as string;
@@ -198,12 +203,15 @@ async function main() {
     ok('e não em clinicas/srv-a', !(await zulia.db.doc(`clinicas/srv-a/anamnesis_records/${id}`).get()).exists);
     ok('nem na raiz', !(await zulia.db.doc(`anamnesis_records/${id}`).get()).exists);
     const pacId = salva.json.ficha?.pacienteId as string;
+    const provaId = salva.json.ficha?.aceite?.provaId as string;
+    ok('a prova do aceite está em B', (await zulia.db.doc(`clinicas/srv-b/document_acceptances/${provaId}`).get()).data()?.documentoId === id);
     ok('a paciente nova também está em B', (await zulia.db.doc(`clinicas/srv-b/patients/${pacId}`).get()).exists);
     const cruzada = await post('/api/ficha-publica/salvar', {
       c: 'srv-a',
       ficha: id,
       dadosPaciente: { nome: 'Intrusa' },
       dadosFicha: {},
+      aceite,
     });
     ok('a ficha de B não é gravada pelo link de A', cruzada.status === 404);
     const status = await (await fetch(`${base}/api/ficha-publica/status`)).json();
@@ -294,7 +302,7 @@ async function main() {
     ok('gratuito: só 1 login (o da admin) → 403', loginG.status === 403 && loginG.json.erro === 'limite-do-plano', JSON.stringify(loginG.json));
     ok('e nenhum login é criado', !(await zulia.auth.getUserByEmail('prof@srv-g.invalid').catch(() => null)));
     const fichaNova = (nome: string) =>
-      post('/api/ficha-publica/salvar', { c: 'srv-g', anamnese: 'tpl-g', dadosPaciente: { nome }, dadosFicha: {} });
+      post('/api/ficha-publica/salvar', { c: 'srv-g', anamnese: 'tpl-g', dadosPaciente: { nome }, dadosFicha: {}, aceite });
     const quinta = await fichaNova('Quinta Cliente');
     const usoDepois = (await zulia.db.doc('clinicas/srv-g').get()).data()?.uso;
     ok('ficha de cliente nova, com vaga: grava e conta (5)', quinta.status === 200 && usoDepois?.clientes === 5, JSON.stringify(usoDepois));
@@ -310,6 +318,7 @@ async function main() {
       ficha: daQuinta.id,
       dadosPaciente: { nome: 'Quinta Cliente' },
       dadosFicha: { respostasGerais: { g1: 'sim' } },
+      aceite,
     });
     ok('cliente que já existe continua preenchendo no limite', deNovoQuinta.status === 200, JSON.stringify(deNovoQuinta.json).slice(0, 120));
 

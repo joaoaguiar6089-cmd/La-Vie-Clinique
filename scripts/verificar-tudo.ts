@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 
 const COM_EMULADOR = new Set([
   'cadastro-zulia',
+  'documentos',
   'dono-autenticador',
   'dono-zulia',
   'endereco-da-clinica',

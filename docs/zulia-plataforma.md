@@ -701,3 +701,29 @@ Os passos 3 e 4 leem dados: a conta do Claude precisa do papel **Usuário do Clo
 publicar os antigos. Depois dele: trocar quem já for recepção ou financeiro para outra função, rodar
 `npx tsx scripts/ligar-funcoes.ts --producao --desfazer` (devolve custos e fotos, confere os totais e
 desliga) e só então publicar o site e as regras antigos.
+
+## Documentos com aceite (12/2026)
+
+Contrato, garantia, termo do procedimento e orientações: a clínica escreve o modelo, escolhe a
+cliente, confere o texto e envia o link. Ela confirma CPF e nascimento, lê, aceita ou pede correção.
+
+- **Coleções:** `document_templates` (modelos), `documents` (o id é um UUID e é o segredo do link) e
+  `document_acceptances` (a prova). O contador de erros fica em `access_attempts`, que só o servidor
+  alcança: cinco erros travam o link por uma hora.
+- **Quem faz o quê:** a equipe só grava **rascunho**. Enviar, aceitar, pedir correção, cancelar,
+  registrar o papel assinado e excluir de vez são do servidor (`server/documentos.ts`). No envio ele
+  monta o texto de novo, compara com o que a equipe conferiu na tela, congela e calcula o SHA-256.
+- **Correção** é uma versão nova, com link novo; o anterior deixa de abrir. Documento aceito não muda.
+- **A prova** guarda o texto aceito, o código dele, a data, o IP, o aparelho e, no nível reforçado, o
+  nome digitado e a assinatura com o dedo. Nenhuma regra deixa alterar ou apagar, nem a
+  administradora. Só sai quando a cliente, já arquivada, é excluída de vez.
+- **Níveis:** simples ("li e aceito"), reforçado (nome e assinatura) e papel (a equipe anexa a foto ou
+  o PDF assinado). O papel não é editável depois de registrado.
+- **Anamnese:** o envio pela internet exige o aceite do termo e grava a mesma prova. Ficha de antes
+  disso, ou preenchida na clínica, mostra que não há registro.
+- **Arquivos do papel:** a conta do servidor confere o código do arquivo se puder ler o Storage. Sem o
+  papel "Leitor de objetos do Storage", a prova guarda `conferido: false`. Ao
+  excluir de vez, os arquivos só saem se ela puder apagar.
+- **Ordem para publicar:** as regras primeiro, o site depois. As regras só acrescentam; o site novo
+  com as regras antigas não consegue abrir a tela Documentos.
+- **Testes:** `verificar-documentos`, `verificar-ficha-publica` e `verificar-regras-zulia`.

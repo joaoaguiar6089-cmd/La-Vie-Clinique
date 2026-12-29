@@ -224,3 +224,43 @@ export async function espacoDaClinica(clinicaId: string): Promise<number | null>
     return null;
   }
 }
+
+/** Os arquivos da clínica no Storage, para quem precisa abrir ou apagar um deles (`server/documentos.ts`). */
+export interface ArquivosDaClinica {
+  /**
+   * O conteúdo do arquivo; `null` se ele não existe; `undefined` se o servidor não conseguiu saber
+   * (sem credencial, ou sem o papel "Leitor de objetos do Storage").
+   */
+  ler: (caminho: string) => Promise<Buffer | null | undefined>;
+  /** Apaga tudo dentro de `clinicas/{c}/…/`. Lança se a conta do servidor não puder apagar. */
+  apagarPasta: (pasta: string) => Promise<number>;
+}
+
+const baldeDoServidor = () => {
+  const app = appComCredencial();
+  return app && ehZulia ? getStorage(app).bucket(firebaseConfig.storageBucket) : null;
+};
+
+export const arquivosDaClinica: ArquivosDaClinica = {
+  async ler(caminho) {
+    const balde = baldeDoServidor();
+    if (!balde) return undefined;
+    try {
+      const [conteudo] = await balde.file(caminho).download();
+      return conteudo;
+    } catch (erro) {
+      if ((erro as { code?: unknown }).code === 404) return null;
+      console.warn('[arquivos] o servidor não conseguiu ler um arquivo:', (erro as Error).message);
+      return undefined;
+    }
+  },
+  async apagarPasta(pasta) {
+    // Sempre uma pasta de uma clínica, com barra no fim: nunca a clínica inteira por engano.
+    if (!/^clinicas\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\/.*\/$/.test(pasta)) throw new Error('pasta-invalida');
+    const balde = baldeDoServidor();
+    if (!balde) throw new Error('sem-credencial');
+    const [arquivos] = await balde.getFiles({ prefix: pasta });
+    await Promise.all(arquivos.map((a) => a.delete({ ignoreNotFound: true })));
+    return arquivos.length;
+  },
+};

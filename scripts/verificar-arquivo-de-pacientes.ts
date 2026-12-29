@@ -80,6 +80,7 @@ const fontes = {
     { colecao: 'avaliacoes', id: 'av-1', pacienteId: teste.id },
     // O relatório da a-1 já veio na leitura por paciente — não pode aparecer duas vezes.
     { colecao: 'acompanhamentos', id: 'a-1', pacienteId: teste.id },
+    { colecao: 'documentos', id: 'contrato-1', pacienteId: teste.id },
   ] as DocumentoInterno[],
 };
 
@@ -97,7 +98,8 @@ ok('o plano de sessões', tem('planos:pl-1'));
 ok('a avaliação', tem('avaliacoes:av-1'));
 ok('os materiais da visita, pela marca no atendimento', tem('materiais:a-1'));
 ok('o relatório uma vez só', chaves.filter((c) => c === 'acompanhamentos:a-1').length === 1, chaves.join(' '));
-ok('total de documentos', plano.documentos.length === 12, String(plano.documentos.length));
+ok('o contrato', tem('documentos:contrato-1'));
+ok('total de documentos', plano.documentos.length === 13, String(plano.documentos.length));
 ok('os atendimentos que saem do Google Agenda', plano.atendimentos.length === 3);
 
 console.log('\nTotais');
@@ -105,7 +107,7 @@ const t = plano.totais;
 ok('1 anamnese, 2 orçamentos, 2 recibos', t.anamneses === 1 && t.orcamentos === 2 && t.recibos === 2);
 ok('1 atendimento feito; agendamento e falta à parte', t.atendimentos === 1 && t.agendamentos === 2);
 ok('1 avaliação e 1 relatório', t.avaliacoes === 1 && t.relatorios === 1);
-ok('resumo legível', resumoDosTotais(t) === '1 anamnese · 1 avaliação · 1 atendimento · 2 agendamentos · 1 relatório · 2 orçamentos · 2 recibos',
+ok('resumo legível', resumoDosTotais(t) === '1 anamnese · 1 avaliação · 1 atendimento · 2 agendamentos · 1 relatório · 2 orçamentos · 2 recibos · 1 contrato ou termo',
   resumoDosTotais(t));
 ok('resumo de quem não tem nada é vazio', resumoDosTotais(TOTAIS_VAZIOS) === '');
 ok('somar totais', somarTotais(t, t).orcamentos === 4 && somarTotais(undefined, t).anamneses === 1);

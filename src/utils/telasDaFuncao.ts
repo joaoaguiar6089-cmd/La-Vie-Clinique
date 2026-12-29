@@ -18,17 +18,19 @@ export const PERMISSAO_DA_TELA: Record<AppView, Permissao | null> = {
   acompanhamento: 'saude',
   estoque: 'custos',
   quotes: 'vendas',
+  documentos: 'vendas',
   financeiro: 'custos',
 };
 
 /** O que se cria do zero, pelo "+", pelo botão Criar da Hoje e pela busca. */
-export type AcaoDeCriacao = 'agendamento' | 'paciente' | 'orcamento' | 'anamnese' | 'avaliacao' | 'relatorio';
+export type AcaoDeCriacao = 'agendamento' | 'paciente' | 'orcamento' | 'documento' | 'anamnese' | 'avaliacao' | 'relatorio';
 
 export const PERMISSAO_DE_CRIAR: Record<AcaoDeCriacao, Permissao> = {
   agendamento: 'agenda',
   paciente: 'agenda',
   avaliacao: 'agenda',
   orcamento: 'vendas',
+  documento: 'vendas',
   anamnese: 'saude',
   relatorio: 'saude',
 };

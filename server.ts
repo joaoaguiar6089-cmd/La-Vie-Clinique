@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { criarRotasDoCadastro } from './server/cadastro';
 import { criarRotasDoConectorClaude } from './server/conectorClaude';
+import { criarRotasDosDocumentos } from './server/documentos';
 import { criarRotasDoDono } from './server/dono';
 import { clinicaDoEndereco, criarRotasDoEndereco, marcarClinicaNoHtml } from './server/enderecoDaClinica';
 import { criarRotasDaEquipe, manterEquipeSincronizada } from './server/equipe';
@@ -104,6 +105,8 @@ app.use('/api/equipe', criarRotasDaEquipe());
 app.use('/api/endereco-da-clinica', criarRotasDoEndereco());
 // Cadastro sozinho de clínica nova, na Zulia: o login confirmado vira a admin (ver server/cadastro.ts).
 app.use('/api/cadastro', criarRotasDoCadastro());
+// Contrato, garantia e termo com aceite: enviar, abrir, aceitar (ver server/documentos.ts).
+app.use('/api/documentos', criarRotasDosDocumentos());
 // Painel do dono da plataforma: só o login do dono, com o segundo fator (ver server/dono.ts).
 app.use('/api/dono', criarRotasDoDono({ espacoDaClinica, apagarArquivos: apagarArquivosDaClinica }));
 // Registros de acesso ao painel, guardados por 6 meses (Marco Civil, art. 15 — ver server/registrosDeAcesso.ts).

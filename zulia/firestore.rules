@@ -387,6 +387,48 @@ service cloud.firestore {
           && request.resource.data.criadoPorUid == resource.data.criadoPorUid;
       }
 
+      // Documentos da clínica (contrato, garantia, termo): os modelos, os documentos de cada cliente
+      // e a prova do aceite.
+      //
+      // A equipe só escreve o RASCUNHO, e só nos campos dele. Enviar, aceitar, pedir correção,
+      // cancelar e registrar o papel assinado são do servidor (`server/documentos.ts`): é ele que
+      // congela o texto, calcula o código e grava a prova. A cliente também passa por ele, que
+      // confere CPF e nascimento: o documento não é público, porque leva CPF e endereço.
+      match /document_templates/{modeloId} {
+        allow read: if equipe(c);
+        allow write: if saude(c);
+      }
+
+      match /documents/{documentoId} {
+        // O id é o segredo do link: tem de ter a forma de um `crypto.randomUUID()`.
+        function rascunhoValido(d) {
+          return documentoId.matches('^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')
+            && d.situacao == 'rascunho'
+            && d.keys().hasOnly(['id', 'titulo', 'tipo', 'nivel', 'situacao', 'versao', 'versaoAnteriorId',
+                                 'modeloId', 'pacienteId', 'pacienteNome', 'orcamentoId', 'orcamentoNumero',
+                                 'textoBase', 'valores', 'createdAt', 'updatedAt', 'criadoPorUid',
+                                 'arquivadoEm', 'arquivoDe'])
+            && d.pacienteId is string && d.pacienteId.size() > 0
+            && d.textoBase is string && d.textoBase.size() <= 100000;
+        }
+
+        allow read: if equipe(c);
+        allow create: if equipe(c) && rascunhoValido(request.resource.data);
+        // Depois de enviado, só as marcas do arquivo e da junção de cadastros, de quem alcança as
+        // fichas dela. O texto, o código e a situação, ninguém da equipe altera.
+        allow update: if (equipe(c) && resource.data.situacao == 'rascunho' && rascunhoValido(request.resource.data))
+          || (saude(c) && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['arquivadoEm', 'arquivoDe', 'pacienteId', 'updatedAt']));
+        allow delete: if equipe(c) && resource.data.situacao == 'rascunho';
+      }
+
+      // A prova: texto aceito, código, data, IP, aparelho, assinatura. Só o servidor grava; ninguém
+      // altera nem apaga, nem a administradora. A da anamnese é dado de saúde (diz o procedimento).
+      match /document_acceptances/{provaId} {
+        allow read: if saude(c) || (equipe(c) && resource.data.tipo == 'documento');
+        allow write: if false;
+      }
+
       // Histórico de alterações: quem, quando e o que mudou. Cada registro nasce junto com a
       // mudança, no nome de quem está logado e com a hora do servidor; ninguém edita nem apaga, nem
       // a administradora, que é a única que lê. O que é feito pelo servidor (a ficha enviada pela

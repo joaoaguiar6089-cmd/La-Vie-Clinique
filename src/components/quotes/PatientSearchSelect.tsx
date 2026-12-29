@@ -12,6 +12,8 @@ interface PatientSearchSelectProps {
   pacienteId?: string;
   pacienteNome: string;
   onSelect: (paciente: { id?: string; nome: string; contato?: string }) => void;
+  /** Só quem tem cadastro: o contrato precisa do CPF e do nascimento dela. */
+  soCadastradas?: boolean;
 }
 
 /**
@@ -30,6 +32,7 @@ export const PatientSearchSelect: React.FC<PatientSearchSelectProps> = ({
   pacienteId,
   pacienteNome,
   onSelect,
+  soCadastradas,
 }) => {
   // Acento não conta: "heloise" acha a Heloíse — antes não achava, e ela ganhava outro cadastro. O
   // telefone também acha, pelos dígitos.
@@ -59,18 +62,22 @@ export const PatientSearchSelect: React.FC<PatientSearchSelectProps> = ({
     <CampoComLista
       rotulo="Paciente"
       texto={pacienteNome}
-      placeholder="Buscar no cadastro ou digitar um nome"
+      placeholder={soCadastradas ? 'Buscar no cadastro' : 'Buscar no cadastro ou digitar um nome'}
       opcoes={opcoesDaBusca}
       valor={pacienteId}
       onEscolher={(o) => {
         const p = patients.find((x) => x.id === o.valor);
         onSelect({ id: o.valor, nome: p?.nome || o.rotulo, contato: p?.contato });
       }}
-      textoLivre={{
-        rotulo: (t) => `Usar “${t}” sem cadastro`,
-        detalhe: 'Paciente avulso — não fica vinculado a um cadastro',
-        onUsar: (t) => onSelect({ id: undefined, nome: t, contato: undefined }),
-      }}
+      textoLivre={
+        soCadastradas
+          ? undefined
+          : {
+              rotulo: (t) => `Usar “${t}” sem cadastro`,
+              detalhe: 'Paciente avulso — não fica vinculado a um cadastro',
+              onUsar: (t) => onSelect({ id: undefined, nome: t, contato: undefined }),
+            }
+      }
       onLimpar={() => onSelect({ id: undefined, nome: '', contato: undefined })}
       rotuloDoLimpar="Limpar paciente"
       placeholderDaBusca="Nome ou telefone"

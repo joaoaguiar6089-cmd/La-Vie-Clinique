@@ -15,7 +15,9 @@
  *   5. As funções da equipe (recepção, financeiro) contra a tabela que as telas usam
  *      (`src/utils/funcoes.ts`), os campos que saíram do documento comum, e o histórico, que
  *      ninguém edita nem apaga.
- *   6. Apaga tudo o que criou (também no começo, se uma rodada anterior ficou pela metade).
+ *   6. Os documentos com aceite: a equipe só escreve rascunho; ninguém envia, aceita nem mexe numa
+ *      prova pelo navegador; e nada disso é público.
+ *   7. Apaga tudo o que criou (também no começo, se uma rodada anterior ficou pela metade).
  *
  * Onde roda:
  *   npx tsx scripts/verificar-regras-zulia.ts
@@ -637,6 +639,129 @@ async function conferirStorage(sessoes: Record<string, Sessao>) {
 }
 
 // ==========================================
+// DOCUMENTOS COM ACEITE
+// ==========================================
+
+async function conferirDocumentos(sessoes: Record<string, Sessao>) {
+  const { anonimo } = sessoes;
+  const [admin, prof, recepcao, financeiro, gerente, adminB] = [
+    'admin-teste-a',
+    'prof-teste-a',
+    'recepcao-teste-a',
+    'financeiro-teste-a',
+    'gerente-teste-a',
+    'admin-teste-b',
+  ].map((k) => sessoes[k]);
+  const A = 'clinicas/teste-a';
+  const agora = new Date().toISOString();
+  const rascunho = (id: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    titulo: 'Contrato',
+    tipo: 'contrato',
+    nivel: 'reforcado',
+    situacao: 'rascunho',
+    versao: 1,
+    pacienteId: 'p1',
+    pacienteNome: 'Paciente de teste-a',
+    textoBase: 'Texto do contrato de {nome}.',
+    valores: { valor: 'R$ 100,00' },
+    createdAt: agora,
+    ...extra,
+  });
+  const criar = (s: Sessao, id: string, extra?: Record<string, unknown>) => () =>
+    setDoc(doc(s.db, `${A}/documents/${id}`), rascunho(id, extra));
+  const mudar = (s: Sessao, id: string, dados: Record<string, unknown>) => () => updateDoc(doc(s.db, `${A}/documents/${id}`), dados);
+
+  const enviado = crypto.randomUUID();
+  const aceito = crypto.randomUUID();
+  for (const [id, situacao] of [
+    [enviado, 'enviado'],
+    [aceito, 'aceito'],
+  ]) {
+    await zulia.db.doc(`${A}/documents/${id}`).set({ ...rascunho(id), situacao, texto: 'Texto.', codigo: 'c'.repeat(64), cliente: { nome: 'P' } });
+  }
+  await zulia.db.doc(`${A}/document_acceptances/${aceito}`).set({ id: aceito, tipo: 'documento', documentoId: aceito, texto: 'Texto.' });
+  await zulia.db.doc(`${A}/document_acceptances/da-ficha`).set({ id: 'da-ficha', tipo: 'ficha', documentoId: 'r1', titulo: 'Anamnese · Botox' });
+  await zulia.db.doc(`${A}/access_attempts/documento-x`).set({ erros: 5, ate: Date.now() + 1000 });
+
+  console.log('\nDocumentos — os modelos');
+  await espera('profissional grava um modelo', true, gravar(prof, `${A}/document_templates/m1`, { nome: 'Contrato' }));
+  await espera('recepção lê os modelos', true, listar(recepcao, `${A}/document_templates`));
+  await espera('recepção NÃO grava um modelo', false, gravar(recepcao, `${A}/document_templates/m1`, { nome: 'X' }));
+  await espera('financeiro NÃO apaga um modelo', false, apagar(financeiro, `${A}/document_templates/m1`));
+  await espera('admin de B NÃO lê os modelos de A', false, listar(adminB, `${A}/document_templates`));
+  await espera('anônimo NÃO lê um modelo', false, ler(anonimo, `${A}/document_templates/m1`));
+
+  console.log('\nDocumentos — o rascunho');
+  const ids = { admin: crypto.randomUUID(), recepcao: crypto.randomUUID(), financeiro: crypto.randomUUID() };
+  await espera('admin cria um rascunho', true, criar(admin, ids.admin));
+  await espera('recepção cria um rascunho', true, criar(recepcao, ids.recepcao));
+  await espera('financeiro cria um rascunho', true, criar(financeiro, ids.financeiro));
+  await espera('recepção altera o rascunho', true, mudar(recepcao, ids.admin, { titulo: 'Outro nome', updatedAt: agora }));
+  await espera('recepção apaga um rascunho', true, apagar(recepcao, `${A}/documents/${ids.financeiro}`));
+  await espera('função inexistente NÃO cria rascunho', false, criar(gerente, crypto.randomUUID()));
+  await espera('admin de B NÃO cria rascunho em A', false, criar(adminB, crypto.randomUUID()));
+  await espera('anônimo NÃO cria rascunho', false, criar(anonimo, crypto.randomUUID()));
+  await espera('id que não é aleatório é recusado', false, criar(admin, 'contrato-1'));
+  await espera('rascunho sem cliente é recusado', false, criar(admin, crypto.randomUUID(), { pacienteId: '' }));
+
+  console.log('\nDocumentos — ninguém da equipe envia, aceita nem muda o que foi enviado');
+  for (const situacao of ['enviado', 'aceito', 'correcao', 'cancelado', 'substituido']) {
+    await espera(`admin NÃO cria um documento já “${situacao}”`, false, criar(admin, crypto.randomUUID(), { situacao }));
+    await espera(`admin NÃO passa o rascunho para “${situacao}”`, false, mudar(admin, ids.admin, { situacao }));
+  }
+  for (const campo of ['texto', 'codigo', 'cliente', 'clinica', 'enviadoEm', 'aceitoEm', 'aceitoComo', 'pedidoDeCorrecao']) {
+    await espera(`admin NÃO põe “${campo}” num rascunho`, false, mudar(admin, ids.admin, { [campo]: 'x' }));
+  }
+  for (const [nome, id] of [
+    ['enviado', enviado],
+    ['aceito', aceito],
+  ]) {
+    await espera(`admin NÃO muda o texto do ${nome}`, false, mudar(admin, id, { texto: 'Outro' }));
+    await espera(`admin NÃO muda o título do ${nome}`, false, mudar(admin, id, { titulo: 'Outro' }));
+    await espera(`admin NÃO volta o ${nome} para rascunho`, false, criar(admin, id));
+    await espera(`admin NÃO apaga o ${nome}`, false, apagar(admin, `${A}/documents/${id}`));
+    await espera(`profissional marca o arquivo no ${nome}`, true, mudar(prof, id, { arquivadoEm: agora, arquivoDe: 'p1' }));
+    await espera(`recepção NÃO marca o arquivo no ${nome}`, false, mudar(recepcao, id, { arquivadoEm: agora }));
+  }
+
+  console.log('\nDocumentos — quem lê');
+  await espera('financeiro lê o documento', true, ler(financeiro, `${A}/documents/${aceito}`));
+  await espera('admin de B NÃO lê o documento de A', false, ler(adminB, `${A}/documents/${aceito}`));
+  await espera('admin de B NÃO lista os documentos de A', false, listar(adminB, `${A}/documents`));
+  await espera('anônimo NÃO lê o documento, nem com o id', false, ler(anonimo, `${A}/documents/${enviado}`));
+  await espera('anônimo NÃO lista os documentos', false, listar(anonimo, `${A}/documents`));
+
+  console.log('\nDocumentos — a prova do aceite');
+  const provaNova = `${A}/document_acceptances/${enviado}`;
+  const provaPronta = `${A}/document_acceptances/${aceito}`;
+  for (const s of [admin, prof, recepcao, financeiro, adminB, anonimo]) {
+    await espera(`${s.nome} NÃO cria uma prova`, false, gravar(s, provaNova, { tipo: 'documento', texto: 'x' }));
+    await espera(`${s.nome} NÃO altera uma prova`, false, () => updateDoc(doc(s.db, provaPronta), { texto: 'x' }));
+    await espera(`${s.nome} NÃO apaga uma prova`, false, apagar(s, provaPronta));
+  }
+  await espera('recepção lê a prova de um documento', true, ler(recepcao, provaPronta));
+  await espera('recepção NÃO lê a prova de uma anamnese', false, ler(recepcao, `${A}/document_acceptances/da-ficha`));
+  await espera('profissional lê a prova de uma anamnese', true, ler(prof, `${A}/document_acceptances/da-ficha`));
+  await espera('admin de B NÃO lê a prova de A', false, ler(adminB, provaPronta));
+  await espera('anônimo NÃO lê a prova', false, ler(anonimo, provaPronta));
+  await espera('admin NÃO lê o contador de tentativas', false, ler(admin, `${A}/access_attempts/documento-x`));
+  await espera('admin NÃO zera o contador de tentativas', false, apagar(admin, `${A}/access_attempts/documento-x`));
+
+  console.log('\nDocumentos — o arquivo assinado no papel');
+  const folha = `${A}/documentos/${enviado}/assinados/folha.pdf`;
+  await espera('recepção envia o PDF assinado', true, enviar(recepcao, folha, 'application/pdf'));
+  await espera('financeiro baixa o PDF assinado', true, baixar(financeiro, folha));
+  await espera('admin NÃO troca o PDF assinado', false, enviar(admin, folha, 'application/pdf'));
+  await espera('admin NÃO apaga o PDF assinado', false, apagarArquivo(admin, folha));
+  await espera('admin NÃO envia outro tipo de arquivo', false, enviar(admin, `${A}/documentos/${enviado}/assinados/x.html`, 'text/html'));
+  await espera('admin de B NÃO baixa o assinado de A', false, baixar(adminB, folha));
+  await espera('admin de B NÃO envia um assinado para A', false, enviar(adminB, `${A}/documentos/${enviado}/assinados/b.pdf`, 'application/pdf'));
+  await espera('anônimo NÃO baixa o assinado', false, baixar(anonimo, folha));
+  await espera('anônimo NÃO envia um assinado', false, enviar(anonimo, `${A}/documentos/${enviado}/assinados/c.pdf`, 'application/pdf'));
+}
+
+// ==========================================
 // PRINCIPAL
 // ==========================================
 
@@ -667,6 +792,7 @@ async function main() {
     await conferirFuncoes(sessoes);
     await conferirCamposAntigos(sessoes);
     await conferirHistorico(sessoes);
+    await conferirDocumentos(sessoes);
   } finally {
     for (const s of Object.values(sessoes)) await fecharSessao(s);
     await zulia.db.doc('patients/raiz-teste').delete();

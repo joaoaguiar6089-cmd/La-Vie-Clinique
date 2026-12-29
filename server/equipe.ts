@@ -126,10 +126,10 @@ const loginDaClinica = async (auth: Auth, uid: unknown, clinicaId: string): Prom
   return usuario;
 };
 
-type Membro = { uid?: string; name?: string; email?: string };
+export type Membro = { uid?: string; name?: string; email?: string };
 
 /** O nome de um login na lista da equipe, ou o e-mail dele. */
-const nomeNaEquipe = (equipe: Membro[], uid: string, email?: string | null): string =>
+export const nomeNaEquipe = (equipe: Membro[], uid: string, email?: string | null): string =>
   equipe.find((p) => p?.uid === uid || (!!email && p?.email?.trim().toLowerCase() === email))?.name || email || 'Sem nome';
 
 /**

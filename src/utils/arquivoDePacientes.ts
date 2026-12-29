@@ -7,7 +7,7 @@ import { chaveDoNome, LinhaDePaciente, pacienteProvisorio, pertenceA } from './p
  * O arquivo de pacientes — o que acontece ao excluir alguém.
  *
  * Excluir **sempre** funciona. Sem documento nenhum, o cadastro é apagado e pronto. Com documentos
- * (anamnese, orçamento, atendimento, avaliação, relatório, recibo), o cadastro e todos eles vão
+ * (anamnese, orçamento, atendimento, avaliação, relatório, recibo, contrato), o cadastro e todos eles vão
  * para o arquivo: somem da lista de Pacientes e de todas as seções, e só são vistos abrindo a
  * paciente no filtro "📁 Arquivo". Excluir de dentro do arquivo é que apaga tudo de vez — o caso
  * das pacientes de teste.
@@ -33,7 +33,7 @@ export interface FontesDoArquivo {
   recibos: Recibo[];
   atendimentos: Attendance[];
   planos: SessionPlan[];
-  /** Avaliações, relatórios e materiais — lidos do servidor pelo id dela. */
+  /** Avaliações, relatórios, materiais e documentos — lidos do servidor pelo id dela. */
   internos: DocumentoInterno[];
 }
 
@@ -52,6 +52,7 @@ export const TOTAIS_VAZIOS: TotaisDoArquivo = {
   avaliacoes: 0,
   relatorios: 0,
   recibos: 0,
+  documentos: 0,
 };
 
 /**
@@ -103,6 +104,7 @@ export const planejarArquivo = (
       avaliacoes: internos.filter((d) => d.colecao === 'avaliacoes').length,
       relatorios: internos.filter((d) => d.colecao === 'acompanhamentos').length,
       recibos: recibos.length,
+      documentos: internos.filter((d) => d.colecao === 'documentos').length,
     },
   };
 };
@@ -118,6 +120,7 @@ export const somarTotais = (a: TotaisDoArquivo | undefined, b: TotaisDoArquivo):
     avaliacoes: base.avaliacoes + b.avaliacoes,
     relatorios: base.relatorios + b.relatorios,
     recibos: base.recibos + b.recibos,
+    documentos: (base.documentos || 0) + (b.documentos || 0),
   };
 };
 
@@ -154,6 +157,7 @@ export const resumoDosTotais = (totais: TotaisDoArquivo | undefined): string => 
     [totais.relatorios, 'relatório', 'relatórios'],
     [totais.orcamentos, 'orçamento', 'orçamentos'],
     [totais.recibos, 'recibo', 'recibos'],
+    [totais.documentos || 0, 'contrato ou termo', 'contratos e termos'],
   ];
   return partes
     .filter(([n]) => n > 0)

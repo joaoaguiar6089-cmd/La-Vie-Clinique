@@ -70,11 +70,14 @@ export function papelAtual(): Papel | null {
 export const posso = (permissao: Permissao): boolean => !ehZulia || podeFazer(papel, permissao);
 
 export const possoAbrir = (tela: AppView): boolean => {
+  // Os documentos com aceite só existem na plataforma: no legado não há papéis nem as coleções deles.
+  if (tela === 'documentos' && !ehZulia) return false;
   const exige = PERMISSAO_DA_TELA[tela];
   return !exige || posso(exige);
 };
 
-export const possoCriar = (acao: AcaoDeCriacao): boolean => posso(PERMISSAO_DE_CRIAR[acao]);
+export const possoCriar = (acao: AcaoDeCriacao): boolean =>
+  (acao !== 'documento' || ehZulia) && posso(PERMISSAO_DE_CRIAR[acao]);
 
 // ==========================================
 // A VERSÃO DA BASE DA CLÍNICA
